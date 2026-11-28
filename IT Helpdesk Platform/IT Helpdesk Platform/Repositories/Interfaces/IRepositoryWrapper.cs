@@ -8,6 +8,7 @@
         IKnowledgeBaseRepository KnowledgeBase { get; }
         ICommentRepository Comment { get; }
         IAttachmentRepository Attachment { get; }
+        IUserRepository User { get; }
 
         void Save();
         Task SaveAsync();
