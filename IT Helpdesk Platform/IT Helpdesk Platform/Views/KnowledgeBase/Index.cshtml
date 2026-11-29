@@ -5,10 +5,16 @@
     
     var hardwareArticles = Model.Where(a => a.Category == "Hardware" || a.Category == "Gear").ToList();
     var softwareArticles = Model.Where(a => a.Category == "Software" || a.Category == "Accounts").ToList();
-    var networkArticles = Model.Where(a => a.Category == "Network" || a.Category == "Security").ToList();
+    var networkArticles = Model.Where(a => a.Category == "Network").ToList();
+    var securityArticles = Model.Where(a => a.Category == "Access & Security" || a.Category == "Security").ToList();
+    var generalArticles = Model.Where(a =>
+        a.Category != "Hardware" && a.Category != "Gear" &&
+        a.Category != "Software" && a.Category != "Accounts" &&
+        a.Category != "Network" &&
+        a.Category != "Access & Security" && a.Category != "Security").ToList();
 
     string? currentCategory = ViewData["CurrentCategory"]?.ToString();
-    string colClass = string.IsNullOrEmpty(currentCategory) ? "col-md-4" : "col-md-4 mx-auto";
+    string colClass = string.IsNullOrEmpty(currentCategory) ? "col-md-6" : "col-md-8 mx-auto";
 }
 
 <div class="container main-container">
@@ -111,7 +117,7 @@
                             
                             <div class="mb-3 border-bottom pb-3">
                                 <h6 class="text-uppercase fw-bold mb-2" style="letter-spacing: 1px; font-size: 0.85rem;">
-                                    <i class="bi bi-shield-check text-success me-2"></i> Network & Security
+                                    <i class="bi bi-wifi text-success me-2"></i> Network & Connectivity
                                 </h6>
                                 @if (string.IsNullOrEmpty(currentCategory))
                                 {
@@ -123,6 +129,64 @@
 
                             <ul class="list-unstyled mb-0" style="line-height: 2.2;">
                                 @foreach (var item in networkArticles)
+                                {
+                                    <li><a href="#" data-bs-toggle="modal" data-bs-target="#modal-@item.Id" class="text-muted text-decoration-none hover-primary">@item.Title</a></li>
+                                }
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (securityArticles.Any())
+            {
+                <div class="@colClass">
+                    <div class="card h-100 border-0 shadow-sm content-card p-0">
+                        <div class="card-body p-4">
+                            
+                            <div class="mb-3 border-bottom pb-3">
+                                <h6 class="text-uppercase fw-bold mb-2" style="letter-spacing: 1px; font-size: 0.85rem;">
+                                    <i class="bi bi-shield-lock text-danger me-2"></i> Access & Security
+                                </h6>
+                                @if (string.IsNullOrEmpty(currentCategory))
+                                {
+                                    <a asp-action="Index" asp-route-category="Access & Security" class="btn btn-sm btn-light border text-muted shadow-sm ajax-link" style="font-size: 0.8rem;">
+                                        View all @securityArticles.Count articles <i class="bi bi-arrow-right ms-1"></i>
+                                    </a>
+                                }
+                            </div>
+
+                            <ul class="list-unstyled mb-0" style="line-height: 2.2;">
+                                @foreach (var item in securityArticles)
+                                {
+                                    <li><a href="#" data-bs-toggle="modal" data-bs-target="#modal-@item.Id" class="text-muted text-decoration-none hover-primary">@item.Title</a></li>
+                                }
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (generalArticles.Any())
+            {
+                <div class="@colClass">
+                    <div class="card h-100 border-0 shadow-sm content-card p-0">
+                        <div class="card-body p-4">
+                            
+                            <div class="mb-3 border-bottom pb-3">
+                                <h6 class="text-uppercase fw-bold mb-2" style="letter-spacing: 1px; font-size: 0.85rem;">
+                                    <i class="bi bi-journal-text text-secondary me-2"></i> General Inquiry
+                                </h6>
+                                @if (string.IsNullOrEmpty(currentCategory))
+                                {
+                                    <a asp-action="Index" asp-route-category="General Inquiry" class="btn btn-sm btn-light border text-muted shadow-sm ajax-link" style="font-size: 0.8rem;">
+                                        View all @generalArticles.Count articles <i class="bi bi-arrow-right ms-1"></i>
+                                    </a>
+                                }
+                            </div>
+
+                            <ul class="list-unstyled mb-0" style="line-height: 2.2;">
+                                @foreach (var item in generalArticles)
                                 {
                                     <li><a href="#" data-bs-toggle="modal" data-bs-target="#modal-@item.Id" class="text-muted text-decoration-none hover-primary">@item.Title</a></li>
                                 }
@@ -144,7 +208,7 @@
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
                         <div class="modal-body p-4 text-muted">
-                            @Html.Raw(item.Content)
+                            @Html.Raw(IT_Helpdesk_Platform.Services.HtmlSanitizerHelper.SanitizeHtml(item.Content))
                         </div>
                     </div>
                 </div>
