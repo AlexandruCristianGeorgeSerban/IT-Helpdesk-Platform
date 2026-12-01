@@ -20,5 +20,6 @@ namespace IT_Helpdesk_Platform.Services.Interfaces
         Task<Dictionary<int, int>> GetStaffWorkloadScoresAsync();
         Task<User?> GetLeastLoadedAgentAsync(int? categoryId = null);
         DateTime CalculateDueDate(string? priority, DateTime createdAt);
+        void ApplyStatusTransition(Ticket ticket, string newStatus, string? previousStatus = null, DateTime? previousResolvedAt = null, DateTime? previousClosedAt = null);
     }
 }

@@ -13,6 +13,8 @@ namespace IT_Helpdesk_Platform.Models
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+        public bool IsInternal { get; set; } = false;
+
         public int TicketId { get; set; }
         [ForeignKey("TicketId")]
         public Ticket? Ticket { get; set; }
