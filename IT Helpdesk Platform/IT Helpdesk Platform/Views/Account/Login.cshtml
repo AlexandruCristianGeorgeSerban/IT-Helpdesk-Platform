@@ -86,6 +86,7 @@
             <div class="modal-body p-4">
                 
                 <form id="registerForm">
+                    @Html.AntiForgeryToken()
                     <div id="registerError" class="alert alert-danger d-none small"></div>
 
                     <div class="row mb-3">

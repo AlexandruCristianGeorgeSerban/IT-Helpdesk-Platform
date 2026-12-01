@@ -81,46 +81,8 @@
                             <dd class="col-sm-7 fw-bold">
                                 @if (Model.DueDate.HasValue)
                                 {
-                                    bool isResolved = Model.Status == "Resolved" || Model.Status == "Closed";
-                                    bool isOverdue = isResolved
-                                        ? (Model.ResolvedAt.HasValue ? Model.ResolvedAt.Value > Model.DueDate.Value : false)
-                                        : DateTime.UtcNow > Model.DueDate.Value;
-                                    bool isApproaching = !isResolved && !isOverdue && (Model.DueDate.Value - DateTime.UtcNow).TotalHours < 4;
-
                                     <div>@Model.DueDate.Value.ToString("MMM dd, yyyy HH:mm")</div>
-                                    @if (isResolved)
-                                    {
-                                        if (isOverdue)
-                                        {
-                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill small mt-1" title="Resolved after SLA deadline@(Model.ResolvedAt.HasValue ? $" ({Model.ResolvedAt.Value:dd MMM, HH:mm})" : "")">
-                                                <i class="bi bi-exclamation-triangle-fill me-1"></i>SLA Breached (Late)
-                                            </span>
-                                        }
-                                        else
-                                        {
-                                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill small mt-1" title="Resolved within SLA window@(Model.ResolvedAt.HasValue ? $" ({Model.ResolvedAt.Value:dd MMM, HH:mm})" : "")">
-                                                <i class="bi bi-check-all me-1"></i>SLA Met
-                                            </span>
-                                        }
-                                    }
-                                    else if (isOverdue)
-                                    {
-                                        <span class="badge bg-danger shadow-sm rounded-pill small mt-1">
-                                            <i class="bi bi-exclamation-triangle-fill me-1"></i>SLA Breached
-                                        </span>
-                                    }
-                                    else if (isApproaching)
-                                    {
-                                        <span class="badge bg-warning shadow-sm rounded-pill small mt-1">
-                                            <i class="bi bi-clock-history me-1"></i>SLA &lt; 4h
-                                        </span>
-                                    }
-                                    else
-                                    {
-                                        <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill small mt-1">
-                                            <i class="bi bi-shield-check me-1"></i>SLA On Track
-                                        </span>
-                                    }
+                                    <partial name="_SlaStatusBadge" model="Model" />
                                 }
                                 else
                                 {
@@ -270,6 +232,11 @@
             var formData = new FormData();
             formData.append('ticketId', ticketId);
             formData.append('text', text);
+
+            var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+            if (tokenInput) {
+                formData.append('__RequestVerificationToken', tokenInput.value);
+            }
             
             for (var i = 0; i < files.length; i++) {
                 formData.append('files', files[i]);

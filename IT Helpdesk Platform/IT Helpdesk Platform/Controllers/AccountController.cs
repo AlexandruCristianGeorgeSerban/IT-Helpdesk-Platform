@@ -1,5 +1,6 @@
 ﻿using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -12,17 +13,20 @@ namespace IT_Helpdesk_Platform.Controllers
         private readonly UserManager<User> _userManager;
         private readonly IDepartmentService _departmentService;
         private readonly IAuthService _authService;
+        private readonly ILogger<AccountController> _logger;
 
         public AccountController(
             SignInManager<User> signInManager,
             UserManager<User> userManager,
             IDepartmentService departmentService,
-            IAuthService authService)
+            IAuthService authService,
+            ILogger<AccountController> logger)
         {
             _signInManager = signInManager;
             _userManager = userManager;
             _departmentService = departmentService;
             _authService = authService;
+            _logger = logger;
         }
 
         [HttpGet]
@@ -81,6 +85,7 @@ namespace IT_Helpdesk_Platform.Controllers
             return RedirectToAction("GuestDashboard", "Home");
         }
 
+        [Authorize]
         [HttpGet]
         public async Task<IActionResult> Profile()
         {
@@ -96,17 +101,22 @@ namespace IT_Helpdesk_Platform.Controllers
             return View(user);
         }
 
+        [Authorize]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateProfile(int Id, string FirstName, string LastName, string PhoneNumber, bool EmailNotificationsEnabled, bool PushNotificationsEnabled, IFormFile? ProfilePicture)
+        public async Task<IActionResult> UpdateProfile(string FirstName, string LastName, string PhoneNumber, bool EmailNotificationsEnabled, bool PushNotificationsEnabled, IFormFile? ProfilePicture)
         {
-            bool success = await _authService.UpdateProfileAsync(Id, FirstName, LastName, PhoneNumber, EmailNotificationsEnabled, PushNotificationsEnabled, ProfilePicture);
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser == null) return Challenge();
+
+            bool success = await _authService.UpdateProfileAsync(currentUser.Id, FirstName, LastName, PhoneNumber, EmailNotificationsEnabled, PushNotificationsEnabled, ProfilePicture);
 
             if (success) TempData["ProfileSuccess"] = "Profile successfully updated!";
             return RedirectToAction("Profile");
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> RegisterAjax(string FirstName, string LastName, int DepartmentId, string Email, string Password, string ConfirmPassword)
         {
             try
@@ -117,24 +127,32 @@ namespace IT_Helpdesk_Platform.Controllers
                 var (success, errors, user) = await _authService.RegisterUserAsync(FirstName, LastName, DepartmentId, Email, Password);
 
                 if (!success)
-                    return Json(new { success = false, message = string.Join("<br>", errors) });
+                    return Json(new { success = false, message = string.Join(" | ", errors) });
 
                 await _signInManager.SignInAsync(user!, isPersistent: false);
                 return Json(new { success = true, email = Email, redirectUrl = "/Home/UserDashboard" });
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
-                string errorDetails = ex.Message;
-                if (ex.InnerException != null) errorDetails += " | " + ex.InnerException.Message;
-
-                return Json(new { success = false, message = $"Eroare Server: {errorDetails}" });
+                _logger.LogError(ex, "Error during AJAX registration for {Email}", Email);
+                return Json(new { success = false, message = "An unexpected server error occurred while creating your account." });
             }
         }
 
+        [Authorize]
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> VerifyAccountManual([FromForm] string email)
         {
             if (string.IsNullOrEmpty(email)) return Json(new { success = false, message = "Email is missing!" });
+
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser == null) return Unauthorized();
+
+            if (!string.Equals(currentUser.Email, email, StringComparison.OrdinalIgnoreCase) && !User.IsInRole("Admin"))
+            {
+                return Forbid();
+            }
 
             bool success = await _authService.VerifyAccountAsync(email);
             if (!success) return Json(new { success = false, message = "User not found or verification failed." });
