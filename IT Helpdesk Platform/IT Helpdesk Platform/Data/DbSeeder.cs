@@ -207,6 +207,84 @@ namespace IT_Helpdesk_Platform.Data
                     Password = "Agent123!",
                     Role = "Agent"
                 },
+                // System Administration Agents (Access & Security)
+                new
+                {
+                    User = new User
+                    {
+                        UserName = "vlad.agent@helpdesk.com",
+                        Email = "vlad.agent@helpdesk.com",
+                        FirstName = "Vlad",
+                        LastName = "Marinescu",
+                        Role = "Agent",
+                        DepartmentId = deptMap["System Administration"],
+                        PhoneNumber = "0720100208",
+                        EmailNotificationsEnabled = true,
+                        PushNotificationsEnabled = true,
+                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        EmailConfirmed = true
+                    },
+                    Password = "Agent123!",
+                    Role = "Agent"
+                },
+                new
+                {
+                    User = new User
+                    {
+                        UserName = "alexandra.agent@helpdesk.com",
+                        Email = "alexandra.agent@helpdesk.com",
+                        FirstName = "Alexandra",
+                        LastName = "Stoica",
+                        Role = "Agent",
+                        DepartmentId = deptMap["System Administration"],
+                        PhoneNumber = "0720100209",
+                        EmailNotificationsEnabled = true,
+                        PushNotificationsEnabled = true,
+                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        EmailConfirmed = true
+                    },
+                    Password = "Agent123!",
+                    Role = "Agent"
+                },
+                // IT Support Agents (General Inquiry)
+                new
+                {
+                    User = new User
+                    {
+                        UserName = "george.agent@helpdesk.com",
+                        Email = "george.agent@helpdesk.com",
+                        FirstName = "George",
+                        LastName = "Iancu",
+                        Role = "Agent",
+                        DepartmentId = deptMap["IT Support"],
+                        PhoneNumber = "0720100210",
+                        EmailNotificationsEnabled = true,
+                        PushNotificationsEnabled = true,
+                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        EmailConfirmed = true
+                    },
+                    Password = "Agent123!",
+                    Role = "Agent"
+                },
+                new
+                {
+                    User = new User
+                    {
+                        UserName = "maria.agent@helpdesk.com",
+                        Email = "maria.agent@helpdesk.com",
+                        FirstName = "Maria",
+                        LastName = "Popa",
+                        Role = "Agent",
+                        DepartmentId = deptMap["IT Support"],
+                        PhoneNumber = "0720100211",
+                        EmailNotificationsEnabled = true,
+                        PushNotificationsEnabled = false,
+                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        EmailConfirmed = true
+                    },
+                    Password = "Agent123!",
+                    Role = "Agent"
+                },
                 // Employee 1
                 new
                 {

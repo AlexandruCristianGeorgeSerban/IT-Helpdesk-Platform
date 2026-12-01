@@ -43,7 +43,7 @@ namespace IT_Helpdesk_Platform.Services
                     {
                         if (categories.TryGetValue(t.CategoryId, out var catName))
                         {
-                            string deptName = departments.Values.FirstOrDefault() ?? "IT Support";
+                            string deptName = DepartmentMappingHelper.ResolveDepartmentName(catName, departments.Values);
                             trainingList.Add(new TicketTrainingData
                             {
                                 Title = t.Title ?? "",

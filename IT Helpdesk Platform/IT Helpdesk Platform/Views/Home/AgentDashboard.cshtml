@@ -79,7 +79,7 @@
     
                                     <div class="col-sm-6 ps-0 mb-2 mb-sm-0">
                                         <h6 class="mb-1">
-                                            <a asp-controller="Tickets" asp-action="AllTickets" asp-route-id="@ticket.Id" class="text-decoration-none text-dark fw-bold">
+                                            <a asp-controller="Tickets" asp-action="ViewTicket" asp-route-id="@ticket.Id" class="text-decoration-none text-dark fw-bold">
                                                 #@ticket.Id - @ticket.Title
                                             </a>
                                         </h6>
@@ -91,46 +91,10 @@
                                             <i class="bi bi-calendar-event"></i> SLA:
                                             @(ticket.DueDate.HasValue? ticket.DueDate.Value.ToString("dd MMM, HH:mm") : "N/A")
                                         </small>
-
                                         @if (ticket.DueDate.HasValue)
                                         {
-                                            bool isResolved = ticket.Status == "Resolved" || ticket.Status == "Closed";
-                                            bool isOverdue = isResolved
-                                                ? (ticket.ResolvedAt.HasValue ? ticket.ResolvedAt.Value > ticket.DueDate.Value : false)
-                                                : DateTime.UtcNow > ticket.DueDate.Value;
-                                            bool isApproaching = !isResolved && !isOverdue && (ticket.DueDate.Value - DateTime.UtcNow).TotalHours < 4;
-
-                                            if (isResolved)
-                                            {
-                                                if (isOverdue)
-                                                {
-                                                    <br />
-                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle shadow-sm mt-1" title="Resolved after SLA deadline@(ticket.ResolvedAt.HasValue ? $" ({ticket.ResolvedAt.Value:dd MMM, HH:mm})" : "")">
-                                                        <i class="bi bi-exclamation-triangle-fill"></i> SLA Breached (Late)
-                                                    </span>
-                                                }
-                                                else
-                                                {
-                                                    <br />
-                                                    <span class="badge bg-success-subtle text-success border border-success-subtle shadow-sm mt-1" title="Resolved within SLA window@(ticket.ResolvedAt.HasValue ? $" ({ticket.ResolvedAt.Value:dd MMM, HH:mm})" : "")">
-                                                        <i class="bi bi-check-all"></i> SLA Met
-                                                    </span>
-                                                }
-                                            }
-                                            else if (isOverdue)
-                                            {
-                                                <br />
-                                                <span class="badge bg-danger shadow-sm mt-1">
-                                                    <i class="bi bi-exclamation-triangle-fill"></i> SLA Breached
-                                                </span>
-                                            }
-                                            else if (isApproaching)
-                                            {
-                                                <br />
-                                                <span class="badge bg-warning shadow-sm mt-1">
-                                                    <i class="bi bi-clock-history"></i> Approaching SLA
-                                                </span>
-                                            }
+                                            <br />
+                                            <partial name="_SlaStatusBadge" model="ticket" />
                                         }
                                     </div>
 

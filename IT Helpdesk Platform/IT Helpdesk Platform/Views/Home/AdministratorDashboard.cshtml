@@ -38,6 +38,11 @@
             <a asp-controller="Home" asp-action="AgentDashboard" class="btn btn-outline-secondary btn-sm rounded-pill px-3 shadow-sm text-decoration-none">
                 <i class="bi bi-speedometer me-1"></i> Operational Dashboard
             </a>
+            <form asp-controller="Tickets" asp-action="RetrainMlModel" method="post" class="d-inline">
+                <button type="submit" class="btn btn-outline-primary btn-sm rounded-pill px-3 shadow-sm" title="Retrain ML.NET classification models from latest database tickets">
+                    <i class="bi bi-arrow-repeat me-1"></i> Retrain ML.NET Model
+                </button>
+            </form>
         </div>
     </div>
 

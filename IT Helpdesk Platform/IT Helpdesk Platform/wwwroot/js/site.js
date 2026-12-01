@@ -165,7 +165,13 @@ function verifyAccountSimulated(email, redirectUrl, $btn, $errorDiv) {
     // Show a "verifying" state
     $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Verifying...');
 
-    $.post('/Account/VerifyAccountManual', { email: email }, function (res) {
+    const tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+    const payload = { email: email };
+    if (tokenInput) {
+        payload.__RequestVerificationToken = tokenInput.value;
+    }
+
+    $.post('/Account/VerifyAccountManual', payload, function (res) {
         if (res.success) {
             // Update the UI to show the final success state
             $errorDiv.removeClass('alert-warning').addClass('alert-success')

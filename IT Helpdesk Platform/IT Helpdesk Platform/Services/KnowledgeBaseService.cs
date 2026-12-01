@@ -48,7 +48,9 @@ namespace IT_Helpdesk_Platform.Services
             {
                 if (category == "Hardware") query = query.Where(a => a.Category == "Hardware" || a.Category == "Gear");
                 else if (category == "Software") query = query.Where(a => a.Category == "Software" || a.Category == "Accounts");
-                else if (category == "Network") query = query.Where(a => a.Category == "Network" || a.Category == "Security");
+                else if (category == "Network") query = query.Where(a => a.Category == "Network");
+                else if (category == "Access & Security" || category == "Security")
+                    query = query.Where(a => a.Category == "Access & Security" || a.Category == "Security");
                 else query = query.Where(a => a.Category == category);
             }
 

@@ -331,6 +331,17 @@ namespace IT_Helpdesk_Platform.Controllers
         }
 
         [HttpPost]
+        [Authorize(Roles = "Admin")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RetrainMlModel()
+        {
+            await _predictionService.TrainModelFromDatabaseAsync();
+            TempData["SuccessMessage"] = "ML.NET ticket classification models retrained successfully from database.";
+            return RedirectToAction("AdministratorDashboard", "Home");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddComment(int ticketId, string text)
         {
             var files = Request.HasFormContentType ? Request.Form.Files : null;
@@ -354,43 +365,14 @@ namespace IT_Helpdesk_Platform.Controllers
                 TicketId = ticketId,
                 UserId = user.Id,
                 Text = text ?? "",
-                CreatedAt = DateTime.Now
+                CreatedAt = DateTime.UtcNow
             };
 
             await _ticketService.AddCommentAsync(comment);
 
-            var uploadedFilePaths = new List<string>();
-
-            if (files != null && files.Count > 0)
-            {
-                string uploadFolder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "tickets");
-                if (!Directory.Exists(uploadFolder)) Directory.CreateDirectory(uploadFolder);
-
-                foreach (var file in files)
-                {
-                    if (file.Length > 0)
-                    {
-                        string uniqueFileName = Guid.NewGuid().ToString() + "_" + Path.GetFileName(file.FileName);
-                        string filePath = Path.Combine(uploadFolder, uniqueFileName);
-
-                        using (var fileStream = new FileStream(filePath, FileMode.Create))
-                        {
-                            await file.CopyToAsync(fileStream);
-                        }
-
-                        var attachment = new Attachment
-                        {
-                            FileName = file.FileName,
-                            FilePath = "/uploads/tickets/" + uniqueFileName,
-                            TicketId = ticketId,
-                            CommentId = comment.Id
-                        };
-
-                        await _ticketService.AddAttachmentAsync(attachment);
-                        uploadedFilePaths.Add(attachment.FilePath);
-                    }
-                }
-            }
+            var uploadedFilePaths = files != null && files.Count > 0
+                ? await _ticketService.ProcessAttachmentsAsync(ticketId, files, comment.Id)
+                : new List<string>();
 
             string validProfilePic = "";
             if (!string.IsNullOrEmpty(user.ProfilePicturePath))

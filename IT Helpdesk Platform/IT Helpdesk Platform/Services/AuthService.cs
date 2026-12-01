@@ -1,7 +1,7 @@
 ﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Repositories.Interfaces;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace IT_Helpdesk_Platform.Services
@@ -9,13 +9,13 @@ namespace IT_Helpdesk_Platform.Services
     public class AuthService : IAuthService
     {
         private readonly UserManager<User> _userManager;
-        private readonly HelpdeskContext _context;
+        private readonly IRepositoryWrapper _wrapper;
         private readonly IdentityOptions _identityOptions;
 
-        public AuthService(UserManager<User> userManager, HelpdeskContext context, IOptions<IdentityOptions> identityOptions)
+        public AuthService(UserManager<User> userManager, IRepositoryWrapper wrapper, IOptions<IdentityOptions> identityOptions)
         {
             _userManager = userManager;
-            _context = context;
+            _wrapper = wrapper;
             _identityOptions = identityOptions.Value;
         }
 
@@ -46,11 +46,7 @@ namespace IT_Helpdesk_Platform.Services
 
         public async Task<User?> GetUserProfileWithDetailsAsync(string email)
         {
-            return await _context.Users
-                                 .Include(u => u.Department)
-                                 .Include(u => u.SubmittedTickets)
-                                 .Include(u => u.AssignedTickets)
-                                 .FirstOrDefaultAsync(u => u.Email == email);
+            return await _wrapper.User.GetUserWithProfileDetailsAsync(email);
         }
 
         public async Task<bool> UpdateProfileAsync(int id, string firstName, string lastName, string phoneNumber, bool emailNotifications, bool pushNotifications, IFormFile? profilePicture)

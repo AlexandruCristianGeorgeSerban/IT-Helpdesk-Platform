@@ -8,13 +8,11 @@ namespace IT_Helpdesk_Platform.Services
     public class TicketService : Interfaces.ITicketService
     {
         private readonly IRepositoryWrapper _wrapper;
-        private readonly HelpdeskContext _context;
         private readonly UserManager<User> _userManager;
 
-        public TicketService(IRepositoryWrapper wrapper, HelpdeskContext context, UserManager<User> userManager)
+        public TicketService(IRepositoryWrapper wrapper, UserManager<User> userManager)
         {
             _wrapper = wrapper;
-            _context = context;
             _userManager = userManager;
         }
 
@@ -65,22 +63,8 @@ namespace IT_Helpdesk_Platform.Services
             await _wrapper.SaveAsync();
         }
 
-        public async Task DeleteTicketAsync(int id)
-        {
-            _context.ChangeTracker.Clear();
-
-            var ticket = await _context.Tickets
-                .Include(t => t.Comments)
-                    .ThenInclude(c => c.Attachments)
-                .Include(t => t.Attachments)
-                .FirstOrDefaultAsync(t => t.Id == id);
-
-            if (ticket != null)
-            {
-                _context.Tickets.Remove(ticket);
-                await _context.SaveChangesAsync();
-            }
-        }
+        public async Task DeleteTicketAsync(int id) =>
+            await _wrapper.Ticket.DeleteTicketWithRelationsAsync(id);
 
         public bool TicketExists(int id) => _wrapper.Ticket.TicketExists(id);
 
@@ -162,10 +146,7 @@ namespace IT_Helpdesk_Platform.Services
             var agents = await _userManager.GetUsersInRoleAsync("Agent");
             var staffIds = admins.Concat(agents).Select(u => u.Id).Distinct().ToList();
 
-            return await _context.Users
-                .Include(u => u.Department)
-                .Where(u => staffIds.Contains(u.Id))
-                .ToListAsync();
+            return await _wrapper.User.GetUsersByIdsWithDepartmentAsync(staffIds);
         }
 
         public async Task<IEnumerable<User>> GetAllUsersAsync()
@@ -175,22 +156,15 @@ namespace IT_Helpdesk_Platform.Services
 
         public async Task<int> CalculateAgentWorkloadScoreAsync(int agentId)
         {
-            var activeTickets = await _context.Tickets
-                .Where(t => t.AssignedAgentId == agentId &&
-                            t.Status != null &&
-                            t.Status.ToLower() != "resolved" &&
-                            t.Status.ToLower() != "closed")
+            var activeTickets = await _wrapper.Ticket
+                .FindByCondition(t => t.AssignedAgentId == agentId &&
+                                      t.Status != null &&
+                                      t.Status.ToLower() != "resolved" &&
+                                      t.Status.ToLower() != "closed")
                 .Select(t => t.Priority)
                 .ToListAsync();
 
-            return activeTickets.Sum(priority => (priority ?? "").ToLower() switch
-            {
-                "critical" => 4,
-                "high" => 3,
-                "medium" => 2,
-                "low" => 1,
-                _ => 1
-            });
+            return activeTickets.Sum(GetPriorityWeight);
         }
 
         public async Task<Dictionary<int, int>> GetStaffWorkloadScoresAsync()
@@ -198,11 +172,11 @@ namespace IT_Helpdesk_Platform.Services
             var staff = await GetSupportStaffAsync();
             var scores = new Dictionary<int, int>();
 
-            var activeTickets = await _context.Tickets
-                .Where(t => t.AssignedAgentId.HasValue &&
-                            t.Status != null &&
-                            t.Status.ToLower() != "resolved" &&
-                            t.Status.ToLower() != "closed")
+            var activeTickets = await _wrapper.Ticket
+                .FindByCondition(t => t.AssignedAgentId.HasValue &&
+                                      t.Status != null &&
+                                      t.Status.ToLower() != "resolved" &&
+                                      t.Status.ToLower() != "closed")
                 .Select(t => new { AgentId = t.AssignedAgentId!.Value, Priority = t.Priority ?? "" })
                 .ToListAsync();
 
@@ -210,14 +184,7 @@ namespace IT_Helpdesk_Platform.Services
                 .GroupBy(t => t.AgentId)
                 .ToDictionary(
                     g => g.Key,
-                    g => g.Sum(t => t.Priority.ToLower() switch
-                    {
-                        "critical" => 4,
-                        "high" => 3,
-                        "medium" => 2,
-                        "low" => 1,
-                        _ => 1
-                    })
+                    g => g.Sum(t => GetPriorityWeight(t.Priority))
                 );
 
             foreach (var member in staff)
@@ -236,33 +203,46 @@ namespace IT_Helpdesk_Platform.Services
             var agents = allStaff.Where(u => string.Equals(u.Role, "Agent", StringComparison.OrdinalIgnoreCase)).ToList();
             if (!agents.Any())
             {
-                agents = allStaff; // Fallback only if no dedicated agents exist
+                agents = allStaff;
             }
             if (!agents.Any()) return null;
 
             var workloads = await GetStaffWorkloadScoresAsync();
 
-            // Try to match category domain with agent's department if available
             if (categoryId.HasValue && categoryId.Value > 0)
             {
-                var category = await _context.Categories.FindAsync(categoryId.Value);
+                var category = await _wrapper.Category.FindByCondition(c => c.Id == categoryId.Value).FirstOrDefaultAsync();
                 if (category?.Name != null)
                 {
                     var matchingStaff = agents.Where(u =>
                         u.Department != null &&
-                        (u.Department.Name!.Contains(category.Name, StringComparison.OrdinalIgnoreCase) ||
-                         category.Name.Contains(u.Department.Name, StringComparison.OrdinalIgnoreCase))
+                        DepartmentMappingHelper.MatchesCategoryAndDepartment(category.Name, u.Department.Name)
                     ).ToList();
 
                     if (matchingStaff.Any())
                     {
-                        return matchingStaff.OrderBy(u => workloads.GetValueOrDefault(u.Id, 0)).First();
+                        return matchingStaff
+                            .OrderBy(u => workloads.GetValueOrDefault(u.Id, 0))
+                            .ThenBy(u => u.Id)
+                            .First();
                     }
                 }
             }
 
-            // Fallback: return the support agent with the minimum workload score overall
-            return agents.OrderBy(u => workloads.GetValueOrDefault(u.Id, 0)).First();
+            return agents
+                .OrderBy(u => workloads.GetValueOrDefault(u.Id, 0))
+                .ThenBy(u => u.Id)
+                .First();
         }
+
+        private static int GetPriorityWeight(string? priority) =>
+            (priority ?? "").ToLower() switch
+            {
+                "critical" => 4,
+                "high" => 3,
+                "medium" => 2,
+                "low" => 1,
+                _ => 1
+            };
     }
 }

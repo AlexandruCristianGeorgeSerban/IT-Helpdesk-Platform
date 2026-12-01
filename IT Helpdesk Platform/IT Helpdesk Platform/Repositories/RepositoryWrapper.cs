@@ -11,6 +11,7 @@ public class RepositoryWrapper : IRepositoryWrapper
     private IKnowledgeBaseRepository? _knowledgeBase;
     private ICommentRepository? _comment;
     private IAttachmentRepository? _attachment;
+    private IUserRepository? _user;
 
     public RepositoryWrapper(HelpdeskContext context)
     {
@@ -23,6 +24,7 @@ public class RepositoryWrapper : IRepositoryWrapper
     public IKnowledgeBaseRepository KnowledgeBase => _knowledgeBase ??= new KnowledgeBaseRepository(_context);
     public ICommentRepository Comment => _comment ??= new CommentRepository(_context);
     public IAttachmentRepository Attachment => _attachment ??= new AttachmentRepository(_context);
+    public IUserRepository User => _user ??= new UserRepository(_context);
 
     public void Save() => _context.SaveChanges();
     public async Task SaveAsync() => await _context.SaveChangesAsync();

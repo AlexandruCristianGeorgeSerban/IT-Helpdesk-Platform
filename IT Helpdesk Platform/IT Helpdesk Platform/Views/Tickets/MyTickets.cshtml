@@ -85,43 +85,8 @@
 
                                 @if (item.DueDate.HasValue)
                                 {
-                                    bool isResolved = item.Status == "Resolved" || item.Status == "Closed";
-                                    bool isOverdue = isResolved
-                                        ? (item.ResolvedAt.HasValue ? item.ResolvedAt.Value > item.DueDate.Value : false)
-                                        : DateTime.UtcNow > item.DueDate.Value;
-                                    bool isApproaching = !isResolved && !isOverdue && (item.DueDate.Value - DateTime.UtcNow).TotalHours < 4;
-
-                                    if (isResolved)
-                                    {
-                                        if (isOverdue)
-                                        {
-                                            <br />
-                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle shadow-sm mt-1" title="Ticket was resolved after the SLA deadline expired@(item.ResolvedAt.HasValue ? $" ({item.ResolvedAt.Value:dd MMM, HH:mm})" : "")">
-                                                <i class="bi bi-exclamation-triangle-fill"></i> SLA Breached (Late)
-                                            </span>
-                                        }
-                                        else
-                                        {
-                                            <br />
-                                            <span class="badge bg-success-subtle text-success border border-success-subtle shadow-sm mt-1" title="Resolved within SLA window@(item.ResolvedAt.HasValue ? $" ({item.ResolvedAt.Value:dd MMM, HH:mm})" : "")">
-                                                <i class="bi bi-check-all"></i> SLA Met
-                                            </span>
-                                        }
-                                    }
-                                    else if (isOverdue)
-                                    {
-                                        <br />
-                                        <span class="badge bg-danger shadow-sm mt-1">
-                                            <i class="bi bi-exclamation-triangle-fill"></i> SLA Breached
-                                        </span>
-                                    }
-                                    else if (isApproaching)
-                                    {
-                                        <br />
-                                        <span class="badge bg-warning shadow-sm mt-1">
-                                            <i class="bi bi-clock-history"></i> Approaching SLA
-                                        </span>
-                                    }
+                                    <br />
+                                    <partial name="_SlaStatusBadge" model="item" />
                                 }
                             </td>
 

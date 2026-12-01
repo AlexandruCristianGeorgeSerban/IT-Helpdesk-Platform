@@ -19,7 +19,9 @@
                         "Software" => "bg-warning",
                         "Accounts" => "bg-purple",
                         "Network" => "bg-success",
+                        "Access & Security" => "bg-danger",
                         "Security" => "bg-danger",
+                        "General Inquiry" => "bg-secondary",
                         _ => "bg-secondary"
                     };
                 }
@@ -35,7 +37,7 @@
             <dt class="col-sm-3 text-muted mt-2">Content</dt>
             <dd class="col-sm-9 mt-2">
                 <div class="p-3 bg-light rounded border text-dark">
-                    @Html.Raw(Model.Content)
+                    @Html.Raw(IT_Helpdesk_Platform.Services.HtmlSanitizerHelper.SanitizeHtml(Model.Content))
                 </div>
             </dd>
         </dl>

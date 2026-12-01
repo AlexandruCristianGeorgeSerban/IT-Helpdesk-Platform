@@ -7,5 +7,6 @@ namespace IT_Helpdesk_Platform.Repositories.Interfaces
         IQueryable<Ticket> GetQueryableTicketsWithDetails();
         Task<Ticket?> GetTicketByIdAsync(int id);
         bool TicketExists(int id);
+        Task DeleteTicketWithRelationsAsync(int id);
     }
 }

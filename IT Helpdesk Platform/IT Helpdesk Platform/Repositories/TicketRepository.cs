@@ -25,5 +25,22 @@ namespace IT_Helpdesk_Platform.Repositories
             await GetQueryableTicketsWithDetails().FirstOrDefaultAsync(t => t.Id == id);
 
         public bool TicketExists(int id) => FindByCondition(t => t.Id == id).Any();
+
+        public async Task DeleteTicketWithRelationsAsync(int id)
+        {
+            _context.ChangeTracker.Clear();
+
+            var ticket = await _context.Tickets
+                .Include(t => t.Comments)
+                    .ThenInclude(c => c.Attachments)
+                .Include(t => t.Attachments)
+                .FirstOrDefaultAsync(t => t.Id == id);
+
+            if (ticket != null)
+            {
+                _context.Tickets.Remove(ticket);
+                await _context.SaveChangesAsync();
+            }
+        }
     }
 }

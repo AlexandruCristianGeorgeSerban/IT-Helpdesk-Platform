@@ -162,6 +162,7 @@
                 else
                 {
                     <div class="mt-4 pt-3 border-top">
+                        @Html.AntiForgeryToken()
                         <div class="mb-3">
                             <textarea class="form-control bg-light mb-2" id="commentText" rows="3" placeholder="Type your reply here..."></textarea>
     
@@ -204,50 +205,12 @@
                         <span class="text-muted d-block small fw-bold">SLA Due Date</span>
                         @if (Model.DueDate.HasValue)
                         {
-                            bool isResolved = Model.Status == "Resolved" || Model.Status == "Closed";
-                            bool isOverdue = isResolved
-                                ? (Model.ResolvedAt.HasValue ? Model.ResolvedAt.Value > Model.DueDate.Value : false)
-                                : DateTime.UtcNow > Model.DueDate.Value;
-                            bool isApproaching = !isResolved && !isOverdue && (Model.DueDate.Value - DateTime.UtcNow).TotalHours < 4;
-
                             <div class="d-flex align-items-center flex-wrap gap-2 mt-1">
                                 <span>@Model.DueDate.Value.ToString("MMM dd, yyyy, HH:mm")</span>
-                                @if (isResolved)
-                                {
-                                    @if (isOverdue)
-                                    {
-                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill small" title="Ticket was resolved after the SLA deadline expired@(Model.ResolvedAt.HasValue ? $" ({Model.ResolvedAt.Value:dd MMM, HH:mm})" : "")">
-                                            <i class="bi bi-exclamation-triangle-fill me-1"></i>SLA Breached (Resolved Late)
-                                        </span>
-                                    }
-                                    else
-                                    {
-                                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill small" title="Ticket was resolved within the SLA window@(Model.ResolvedAt.HasValue ? $" ({Model.ResolvedAt.Value:dd MMM, HH:mm})" : "")">
-                                            <i class="bi bi-check-all me-1"></i>SLA Met
-                                        </span>
-                                    }
-                                }
-                                else if (isOverdue)
-                                {
-                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill small">
-                                        <i class="bi bi-exclamation-triangle-fill me-1"></i>SLA Breached
-                                    </span>
-                                }
-                                else if (isApproaching)
-                                {
-                                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill small">
-                                        <i class="bi bi-hourglass-split me-1"></i>SLA &lt; 4h
-                                    </span>
-                                }
-                                else
-                                {
-                                    <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill small">
-                                        <i class="bi bi-shield-check me-1"></i>SLA On Track
-                                    </span>
-                                }
+                                <partial name="_SlaStatusBadge" model="Model" />
                             </div>
 
-                            @if (isResolved && Model.ResolvedAt.HasValue)
+                            @if (isResolvedOrClosed && Model.ResolvedAt.HasValue)
                             {
                                 <div class="mt-2 text-muted small">
                                     <i class="bi bi-calendar-check text-success me-1"></i>
@@ -422,6 +385,11 @@
             var formData = new FormData();
             formData.append('ticketId', ticketId);
             formData.append('text', text);
+
+            var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+            if (tokenInput) {
+                formData.append('__RequestVerificationToken', tokenInput.value);
+            }
             
             for (var i = 0; i < files.length; i++) {
                 formData.append('files', files[i]);
@@ -437,51 +405,68 @@
                     if (res.success) {
                         var bubbleBorderClass = "border-secondary-subtle";
                         var avatarBgClass = "bg-primary";
-                        var badgeHtml = "";
-                        
+                        var badgeText = "";
+                        var badgeClass = "";
+
                         if (res.role === "Admin") {
                             bubbleBorderClass = "border-danger border-2";
                             avatarBgClass = "bg-danger";
-                            badgeHtml = `<span class="badge bg-danger ms-1 shadow-sm">Administrator</span>`;
+                            badgeText = "Administrator";
+                            badgeClass = "badge bg-danger ms-1 shadow-sm";
                         } else if (res.role === "Agent") {
                             bubbleBorderClass = "border-success border-2";
                             avatarBgClass = "bg-success";
-                            badgeHtml = `<span class="badge bg-success ms-1 shadow-sm">IT Agent</span>`;
+                            badgeText = "IT Agent";
+                            badgeClass = "badge bg-success ms-1 shadow-sm";
                         }
 
-                        var avatarHtml = '';
+                        var $avatarContainer = $('<div>').addClass('flex-shrink-0');
                         if (res.profilePic) {
-                            avatarHtml = `<img src="${res.profilePic}" class="rounded-circle shadow-sm" style="width: 45px; height: 45px; object-fit: cover;" alt="Avatar" />`;
+                            $avatarContainer.append(
+                                $('<img>')
+                                    .attr('src', res.profilePic)
+                                    .attr('alt', 'Avatar')
+                                    .addClass('rounded-circle shadow-sm')
+                                    .css({ width: '45px', height: '45px', objectFit: 'cover' })
+                            );
                         } else {
-                            var initials = res.userName.split(' ').map(n => n[0]).join('');
-                            avatarHtml = `<div class="${avatarBgClass} text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm" style="width: 45px; height: 45px;">${initials}</div>`;
+                            var initials = (res.userName || 'U').split(' ').filter(Boolean).map(function (n) { return n[0]; }).join('');
+                            $avatarContainer.append(
+                                $('<div>')
+                                    .addClass(avatarBgClass + ' text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm')
+                                    .css({ width: '45px', height: '45px' })
+                                    .text(initials)
+                            );
                         }
 
-                        var attachmentsHtml = '';
+                        var $bubble = $('<div>').addClass('p-3 border rounded bg-white shadow-sm ' + bubbleBorderClass);
+                        $bubble.append($('<strong>').text(res.userName || 'User'));
+                        if (badgeText) {
+                            $bubble.append(' ').append($('<span>').addClass(badgeClass).text(badgeText));
+                        }
+                        $bubble.append($('<span>').addClass('text-muted small ms-2').text(res.date || ''));
+                        $bubble.append($('<p>').addClass('mb-0 mt-2').text(res.text || ''));
+
                         if (res.attachments && res.attachments.length > 0) {
-                            attachmentsHtml += '<div class="mt-2 d-flex flex-wrap gap-2">';
-                            res.attachments.forEach(function(path) {
-                                attachmentsHtml += `<a href="${path}" target="_blank"><img src="${path}" class="img-thumbnail" style="max-height: 80px; object-fit: cover;"></a>`;
+                            var $attachmentsDiv = $('<div>').addClass('mt-2 d-flex flex-wrap gap-2');
+                            res.attachments.forEach(function (path) {
+                                var $link = $('<a>').attr('href', path).attr('target', '_blank');
+                                $link.append(
+                                    $('<img>')
+                                        .attr('src', path)
+                                        .addClass('img-thumbnail')
+                                        .css({ maxHeight: '80px', objectFit: 'cover' })
+                                );
+                                $attachmentsDiv.append($link);
                             });
-                            attachmentsHtml += '</div>';
+                            $bubble.append($attachmentsDiv);
                         }
 
-                        var html = `
-                            <div class="d-flex mb-4">
-                                <div class="flex-shrink-0">
-                                    ${avatarHtml}
-                                </div>
-                                <div class="flex-grow-1 ms-3">
-                                    <div class="p-3 border rounded bg-white shadow-sm ${bubbleBorderClass}">
-                                        <strong>${res.userName}</strong> ${badgeHtml}
-                                        <span class="text-muted small ms-2">${res.date}</span>
-                                        <p class="mb-0 mt-2">${res.text}</p>
-                                        ${attachmentsHtml}
-                                    </div>
-                                </div>
-                            </div>`;
-                        
-                        $('#chatThread').append(html);
+                        var $msgRow = $('<div>').addClass('d-flex mb-4')
+                            .append($avatarContainer)
+                            .append($('<div>').addClass('flex-grow-1 ms-3').append($bubble));
+
+                        $('#chatThread').append($msgRow);
                         $('#commentText').val('');
                         $('#replyFiles').val('');
                         $('#fileChosenLabel').text('No file chosen');
