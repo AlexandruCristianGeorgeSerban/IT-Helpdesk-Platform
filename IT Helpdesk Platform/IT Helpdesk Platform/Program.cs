@@ -1,5 +1,6 @@
 using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Data;
+using IT_Helpdesk_Platform.Hubs;
 using IT_Helpdesk_Platform.Repositories;
 using IT_Helpdesk_Platform.Repositories.Interfaces;
 using IT_Helpdesk_Platform.Services;
@@ -66,6 +67,7 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IRecommendationService, RecommendationService>();
 builder.Services.AddSingleton<ITicketPredictionService, TicketPredictionService>();
+builder.Services.AddSignalR();
 
 var app = builder.Build();
 
@@ -89,6 +91,7 @@ app.UseStaticFiles();
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=GuestDashboard}/{id?}");
+app.MapHub<TicketHub>("/ticketHub");
 
 // --- 6. DATABASE MIGRATION & SEEDING ---
 using (var scope = app.Services.CreateScope())
