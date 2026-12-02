@@ -186,3 +186,101 @@ function verifyAccountSimulated(email, redirectUrl, $btn, $errorDiv) {
         }
     });
 }
+
+// 6. Real-Time SignalR Connection & Live Toast Notifications
+window.helpdeskHubConnection = null;
+window.helpdeskHubStartPromise = null;
+
+window.showLiveToast = function (title, message, level, ticketId) {
+    const container = document.getElementById('liveToastContainer');
+    if (!container || typeof bootstrap === 'undefined') return;
+
+    const headerColor = level === 'danger' ? 'bg-danger text-white'
+        : (level === 'warning' ? 'bg-warning text-dark'
+            : (level === 'success' ? 'bg-success text-white' : 'bg-primary text-white'));
+
+    const toastEl = document.createElement('div');
+    toastEl.className = 'toast border-0 shadow';
+    toastEl.setAttribute('role', 'alert');
+    toastEl.setAttribute('aria-live', 'assertive');
+    toastEl.setAttribute('aria-atomic', 'true');
+
+    const header = document.createElement('div');
+    header.className = 'toast-header ' + headerColor;
+
+    const icon = document.createElement('i');
+    icon.className = 'bi bi-bell-fill me-2';
+    const titleEl = document.createElement('strong');
+    titleEl.className = 'me-auto';
+    titleEl.textContent = title || 'Notification';
+    const timeEl = document.createElement('small');
+    timeEl.textContent = 'Just now';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = level === 'warning' ? 'btn-close ms-2' : 'btn-close btn-close-white ms-2';
+    closeBtn.setAttribute('data-bs-dismiss', 'toast');
+    closeBtn.setAttribute('aria-label', 'Close');
+
+    header.append(icon, titleEl, timeEl, closeBtn);
+
+    const body = document.createElement('div');
+    body.className = 'toast-body';
+    const msgP = document.createElement('div');
+    msgP.textContent = message || '';
+    body.appendChild(msgP);
+
+    if (ticketId) {
+        const link = document.createElement('a');
+        link.href = '/Tickets/ViewTicket/' + encodeURIComponent(ticketId);
+        link.className = 'btn btn-sm btn-outline-primary mt-2';
+        link.textContent = 'Open Ticket #' + ticketId;
+        body.appendChild(link);
+    }
+
+    toastEl.append(header, body);
+    container.appendChild(toastEl);
+
+    const toast = new bootstrap.Toast(toastEl, { delay: 6000 });
+    toastEl.addEventListener('hidden.bs.toast', function () { toastEl.remove(); });
+    toast.show();
+};
+
+window.joinTicketHubGroup = function (ticketId) {
+    if (!window.helpdeskHubStartPromise || !window.helpdeskHubConnection) return;
+    window.helpdeskHubStartPromise.then(function () {
+        if (window.helpdeskHubConnection.state === signalR.HubConnectionState.Connected) {
+            window.helpdeskHubConnection.invoke('JoinTicketGroup', ticketId).catch(function (err) {
+                console.warn('JoinTicketGroup failed:', err);
+            });
+        }
+    });
+};
+
+document.addEventListener('DOMContentLoaded', function () {
+    const container = document.getElementById('liveToastContainer');
+    if (!container || typeof signalR === 'undefined') return;
+
+    const conn = new signalR.HubConnectionBuilder()
+        .withUrl('/ticketHub')
+        .withAutomaticReconnect()
+        .build();
+
+    conn.on('ReceiveToastNotification', function (n) {
+        if (!n) return;
+        window.showLiveToast(n.title, n.message, n.level, n.ticketId);
+        if (typeof window.onLiveAgentNotification === 'function') {
+            window.onLiveAgentNotification(n);
+        }
+    });
+
+    conn.onreconnected(function () {
+        if (typeof window.currentTicketRoomId === 'number' && window.currentTicketRoomId > 0) {
+            conn.invoke('JoinTicketGroup', window.currentTicketRoomId).catch(function () { });
+        }
+    });
+
+    window.helpdeskHubConnection = conn;
+    window.helpdeskHubStartPromise = conn.start().catch(function (err) {
+        console.warn('SignalR connection error:', err);
+    });
+});

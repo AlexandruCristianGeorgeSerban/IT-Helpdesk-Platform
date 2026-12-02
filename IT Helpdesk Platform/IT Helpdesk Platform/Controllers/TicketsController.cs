@@ -1,9 +1,11 @@
+using IT_Helpdesk_Platform.Hubs;
 using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
 namespace IT_Helpdesk_Platform.Controllers
@@ -16,19 +18,22 @@ namespace IT_Helpdesk_Platform.Controllers
         private readonly UserManager<User> _userManager;
         private readonly IRecommendationService _recommendationService;
         private readonly ITicketPredictionService _predictionService;
+        private readonly IHubContext<TicketHub> _hubContext;
 
         public TicketsController(
             ITicketService ticketService,
             ICategoryService categoryService,
             UserManager<User> userManager,
             IRecommendationService recommendationService,
-            ITicketPredictionService predictionService)
+            ITicketPredictionService predictionService,
+            IHubContext<TicketHub> hubContext)
         {
             _ticketService = ticketService;
             _categoryService = categoryService;
             _userManager = userManager;
             _recommendationService = recommendationService;
             _predictionService = predictionService;
+            _hubContext = hubContext;
         }
 
         [Authorize(Roles = "Admin")]
@@ -223,6 +228,14 @@ namespace IT_Helpdesk_Platform.Controllers
 
                 await _ticketService.ProcessAttachmentsAsync(ticket.Id, Request.Form.Files);
 
+                await NotifyTicketPartiesAsync(
+                    ticket,
+                    $"New Ticket #{ticket.Id}",
+                    $"{ticket.Title} ({ticket.Priority} priority)",
+                    "info",
+                    notifyStaffAlerts: true,
+                    excludeUserId: currentUser?.Id);
+
                 return RedirectToAction(nameof(MyTickets));
             }
             await PopulateDropdownsAsync();
@@ -382,9 +395,11 @@ namespace IT_Helpdesk_Platform.Controllers
                 }
             }
 
-            return Json(new
+            var payload = new
             {
                 success = true,
+                commentId = comment.Id,
+                ticketId = ticketId,
                 userName = $"{(user.FirstName ?? "")} {(user.LastName ?? "")}".Trim(),
                 date = comment.CreatedAt.ToString("MMM dd, yyyy, HH:mm"),
                 text = comment.Text ?? "",
@@ -393,7 +408,29 @@ namespace IT_Helpdesk_Platform.Controllers
                 profilePic = validProfilePic,
                 isOwn = true,
                 attachments = uploadedFilePaths
-            });
+            };
+
+            if (finalIsInternal)
+            {
+                await _hubContext.Clients.Group(TicketHub.StaffGroupName(ticketId))
+                    .SendAsync("ReceiveComment", payload);
+            }
+            else
+            {
+                await _hubContext.Clients.Groups(TicketHub.PublicGroupName(ticketId), TicketHub.StaffGroupName(ticketId))
+                    .SendAsync("ReceiveComment", payload);
+
+                var preview = payload.text.Length > 80 ? payload.text[..80] + "..." : payload.text;
+                await NotifyTicketPartiesAsync(
+                    ticket,
+                    $"New Reply on #{ticketId}",
+                    $"{payload.userName}: {preview}",
+                    "primary",
+                    notifyStaffAlerts: false,
+                    excludeUserId: user.Id);
+            }
+
+            return Json(payload);
         }
 
         [HttpPost]
@@ -431,6 +468,16 @@ namespace IT_Helpdesk_Platform.Controllers
             ClearTicketNavigationProperties(ticket);
             await _ticketService.UpdateTicketAsync(ticket);
 
+            await BroadcastTicketUpdateAsync(ticket);
+            await NotifyTicketPartiesAsync(
+                ticket,
+                $"Ticket #{ticket.Id} Closed",
+                satisfactionRating.HasValue
+                    ? $"Requester confirmed resolution (CSAT: {satisfactionRating}/5)."
+                    : "Requester confirmed resolution and closed the ticket.",
+                "success",
+                excludeUserId: user.Id);
+
             TempData["SuccessMessage"] = "Ticket closed. Thank you for your feedback!";
             return RedirectToAction("ViewTicket", new { id = ticketId });
         }
@@ -457,6 +504,15 @@ namespace IT_Helpdesk_Platform.Controllers
             ClearTicketNavigationProperties(ticket);
             await _ticketService.UpdateTicketAsync(ticket);
 
+            await BroadcastTicketUpdateAsync(ticket);
+            await NotifyTicketPartiesAsync(
+                ticket,
+                $"Ticket #{ticket.Id} Reopened",
+                $"Ticket status reverted to {targetStatus}.",
+                "warning",
+                notifyStaffAlerts: true,
+                excludeUserId: user.Id);
+
             TempData["SuccessMessage"] = $"Ticket reopened ({targetStatus}).";
             return RedirectToAction("ViewTicket", new { id = ticketId });
         }
@@ -469,6 +525,7 @@ namespace IT_Helpdesk_Platform.Controllers
             var ticket = await _ticketService.GetTicketDetailsAsync(TicketId);
             if (ticket == null) return NotFound();
 
+            var actor = await _userManager.GetUserAsync(User);
             bool priorityChanged = !string.Equals(ticket.Priority, Priority, StringComparison.OrdinalIgnoreCase);
             string? previousStatus = ticket.Status;
             DateTime? previousResolvedAt = ticket.ResolvedAt;
@@ -487,9 +544,66 @@ namespace IT_Helpdesk_Platform.Controllers
             ClearTicketNavigationProperties(ticket);
 
             await _ticketService.UpdateTicketAsync(ticket);
+
+            await BroadcastTicketUpdateAsync(ticket);
+            await NotifyTicketPartiesAsync(
+                ticket,
+                $"Ticket #{ticket.Id} Updated",
+                $"Status: {ticket.Status} • Priority: {ticket.Priority}",
+                "info",
+                excludeUserId: actor?.Id);
+
             TempData["SuccessMessage"] = "Ticket properties updated successfully.";
 
             return RedirectToAction("ViewTicket", new { id = TicketId });
+        }
+
+        private async Task BroadcastTicketUpdateAsync(Ticket ticket)
+        {
+            await _hubContext.Clients.Groups(TicketHub.PublicGroupName(ticket.Id), TicketHub.StaffGroupName(ticket.Id))
+                .SendAsync("ReceiveTicketUpdate", new
+                {
+                    ticketId = ticket.Id,
+                    status = ticket.Status,
+                    priority = ticket.Priority
+                });
+        }
+
+        private async Task NotifyTicketPartiesAsync(
+            Ticket ticket,
+            string title,
+            string message,
+            string level,
+            bool notifyStaffAlerts = false,
+            int? excludeUserId = null)
+        {
+            var notification = new
+            {
+                ticketId = ticket.Id,
+                title,
+                message,
+                level
+            };
+
+            if (ticket.RequesterId.HasValue && ticket.RequesterId.Value != excludeUserId)
+            {
+                await _hubContext.Clients.Group(TicketHub.UserGroupName(ticket.RequesterId.Value))
+                    .SendAsync("ReceiveToastNotification", notification);
+            }
+
+            if (ticket.AssignedAgentId.HasValue &&
+                ticket.AssignedAgentId.Value != excludeUserId &&
+                ticket.AssignedAgentId != ticket.RequesterId)
+            {
+                await _hubContext.Clients.Group(TicketHub.UserGroupName(ticket.AssignedAgentId.Value))
+                    .SendAsync("ReceiveToastNotification", notification);
+            }
+
+            if (notifyStaffAlerts)
+            {
+                await _hubContext.Clients.Group(TicketHub.StaffAlertsGroup)
+                    .SendAsync("ReceiveToastNotification", notification);
+            }
         }
 
         private static void ClearTicketNavigationProperties(Ticket ticket)
