@@ -95,6 +95,26 @@
                                 <dt class="col-sm-5 text-muted mt-2">Resolved At</dt>
                                 <dd class="col-sm-7 fw-bold mt-2">@Model.ResolvedAt.Value.ToString("MMM dd, yyyy HH:mm")</dd>
                             }
+
+                            @if (Model.ClosedAt.HasValue)
+                            {
+                                <dt class="col-sm-5 text-muted mt-2">Closed At</dt>
+                                <dd class="col-sm-7 fw-bold mt-2">@Model.ClosedAt.Value.ToString("MMM dd, yyyy HH:mm")</dd>
+                            }
+
+                            @if (Model.SatisfactionRating.HasValue)
+                            {
+                                <dt class="col-sm-5 text-muted mt-2">CSAT Rating</dt>
+                                <dd class="col-sm-7 fw-bold mt-2">
+                                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle">
+                                        @Model.SatisfactionRating / 5 ★
+                                    </span>
+                                    @if (!string.IsNullOrWhiteSpace(Model.FeedbackComment))
+                                    {
+                                        <div class="small text-muted fw-normal mt-1 fst-italic">"@Model.FeedbackComment"</div>
+                                    }
+                                </dd>
+                            }
                         </dl>
                     </div>
                     <div class="col-md-6 mb-3">
@@ -118,7 +138,9 @@
                 <div id="adminChatThread" class="pe-2" style="max-height: 500px; overflow-y: auto;">
                     @foreach (var comment in Model.Comments?.OrderBy(c => c.CreatedAt) ?? Enumerable.Empty<Comment>())
                     {
-                        string bubbleBorder = comment.User?.Role == "Admin" ? "border-danger border-2" : (comment.User?.Role == "Agent" ? "border-success border-2" : "border-secondary-subtle");
+                        string bubbleBorder = comment.IsInternal
+                            ? "border-warning border-2 bg-warning-subtle"
+                            : (comment.User?.Role == "Admin" ? "border-danger border-2" : (comment.User?.Role == "Agent" ? "border-success border-2" : "border-secondary-subtle"));
                         string avatarBg = comment.User?.Role == "Admin" ? "bg-danger" : (comment.User?.Role == "Agent" ? "bg-success" : "bg-primary");
 
                         bool hasPic = false;
@@ -142,9 +164,15 @@
                                 }
                             </div>
                             <div class="flex-grow-1 ms-3">
-                                <div class="p-3 border rounded bg-white shadow-sm @bubbleBorder">
+                                <div class="p-3 border rounded shadow-sm @bubbleBorder @(comment.IsInternal ? "" : "bg-white")">
                                     <div class="d-flex justify-content-between align-items-center mb-1">
-                                        <strong>@(comment.User?.FirstName ?? "Unknown") @(comment.User?.LastName ?? "User")</strong>
+                                        <div>
+                                            <strong>@(comment.User?.FirstName ?? "Unknown") @(comment.User?.LastName ?? "User")</strong>
+                                            @if (comment.IsInternal)
+                                            {
+                                                <span class="badge bg-warning text-dark ms-1"><i class="bi bi-eye-slash-fill me-1"></i>Internal Note</span>
+                                            }
+                                        </div>
                                         <span class="text-muted small">@comment.CreatedAt.ToString("MMM dd, HH:mm")</span>
                                     </div>
                                     <p class="mb-0 text-dark">@comment.Text</p>
@@ -168,15 +196,21 @@
 
                 <div class="mt-4 pt-3 border-top">
                     <div class="mb-2">
-                        <textarea id="adminCommentText" class="form-control border-primary" rows="2" placeholder="Type internal reply..."></textarea>
+                        <textarea id="adminCommentText" class="form-control border-primary" rows="2" placeholder="Type internal or public reply..."></textarea>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div class="d-flex align-items-center gap-3">
                             <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
                                 <i class="bi bi-paperclip me-1"></i> Add Files
                             </label>
                             <input type="file" id="replyFiles" multiple accept="image/*" class="d-none" onchange="updateFileLabel(this)" />
                             <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="adminIsInternalNote" checked>
+                                <label class="form-check-label small fw-bold text-warning-emphasis" for="adminIsInternalNote">
+                                    <i class="bi bi-eye-slash me-1"></i>Internal Note
+                                </label>
+                            </div>
                         </div>
                         <button class="btn btn-primary px-4 shadow-sm" onclick="sendAdminReply(@Model.Id)">
                             <i class="bi bi-send-fill me-1"></i> Send
@@ -232,6 +266,7 @@
             var formData = new FormData();
             formData.append('ticketId', ticketId);
             formData.append('text', text);
+            formData.append('isInternal', $('#adminIsInternalNote').is(':checked'));
 
             var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
             if (tokenInput) {

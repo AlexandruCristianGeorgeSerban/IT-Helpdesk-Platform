@@ -29,6 +29,13 @@ namespace IT_Helpdesk_Platform.Models
 
         public DateTime? ResolvedAt { get; set; }
 
+        public DateTime? ClosedAt { get; set; }
+
+        [Range(1, 5)]
+        public int? SatisfactionRating { get; set; }
+
+        public string? FeedbackComment { get; set; }
+
         public int CategoryId { get; set; }
         [ForeignKey("CategoryId")]
         public Category? Category { get; set; }

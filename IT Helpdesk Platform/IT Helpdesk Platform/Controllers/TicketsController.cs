@@ -65,6 +65,7 @@ namespace IT_Helpdesk_Platform.Controllers
             if (ModelState.IsValid)
             {
                 ticket.CreatedAt = DateTime.UtcNow;
+                _ticketService.ApplyStatusTransition(ticket, ticket.Status ?? "Open");
 
                 await _ticketService.CreateTicketAsync(ticket);
 
@@ -92,7 +93,7 @@ namespace IT_Helpdesk_Platform.Controllers
         [HttpPost]
         [Authorize(Roles = "Admin")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("Id,Title,Description,Status,Priority,CreatedAt,DueDate,ResolvedAt,CategoryId,RequesterId,AssignedAgentId")] Ticket ticket)
+        public async Task<IActionResult> Edit(int id, [Bind("Id,Title,Description,Status,Priority,CreatedAt,DueDate,ResolvedAt,ClosedAt,SatisfactionRating,FeedbackComment,CategoryId,RequesterId,AssignedAgentId")] Ticket ticket)
         {
             if (id != ticket.Id) return NotFound();
             ClearTicketModelState();
@@ -107,25 +108,12 @@ namespace IT_Helpdesk_Platform.Controllers
                         ticket.DueDate = _ticketService.CalculateDueDate(ticket.Priority, existing.CreatedAt);
                     }
 
-                    bool isNewStatusResolvedOrClosed = string.Equals(ticket.Status, "Resolved", StringComparison.OrdinalIgnoreCase) || string.Equals(ticket.Status, "Closed", StringComparison.OrdinalIgnoreCase);
-                    bool wasResolvedOrClosed = existing != null && (string.Equals(existing.Status, "Resolved", StringComparison.OrdinalIgnoreCase) || string.Equals(existing.Status, "Closed", StringComparison.OrdinalIgnoreCase));
-
-                    if (isNewStatusResolvedOrClosed)
-                    {
-                        if (!wasResolvedOrClosed || existing?.ResolvedAt == null)
-                        {
-                            ticket.ResolvedAt = DateTime.UtcNow;
-                        }
-                        else
-                        {
-                            ticket.ResolvedAt = existing.ResolvedAt;
-                        }
-                    }
-                    else
-                    {
-                        // Ticket reopened -> clear ResolvedAt so timer uses current time
-                        ticket.ResolvedAt = null;
-                    }
+                    _ticketService.ApplyStatusTransition(
+                        ticket,
+                        ticket.Status ?? "Open",
+                        existing?.Status,
+                        existing?.ResolvedAt,
+                        existing?.ClosedAt);
 
                     await _ticketService.UpdateTicketAsync(ticket);
                 }
@@ -323,6 +311,12 @@ namespace IT_Helpdesk_Platform.Controllers
             }
 
             bool isStaff = currentUser?.Role == "Admin" || currentUser?.Role == "Agent";
+            if (!isStaff && ticket.Comments != null)
+            {
+                // NFR-02: Enforce strict server-side isolation of internal technician notes from regular clients
+                ticket.Comments = ticket.Comments.Where(c => !c.IsInternal).ToList();
+            }
+
             int? requesterFilter = isStaff ? null : currentUser?.Id;
 
             ViewBag.SimilarTickets = await _recommendationService.GetSimilarResolvedTicketsAsync(id, topK: 3, requesterId: requesterFilter);
@@ -342,7 +336,7 @@ namespace IT_Helpdesk_Platform.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AddComment(int ticketId, string text)
+        public async Task<IActionResult> AddComment(int ticketId, string text, bool isInternal = false)
         {
             var files = Request.HasFormContentType ? Request.Form.Files : null;
 
@@ -355,17 +349,21 @@ namespace IT_Helpdesk_Platform.Controllers
             var ticket = await _ticketService.GetTicketDetailsAsync(ticketId);
             if (ticket == null) return Json(new { success = false, message = "Ticket not found." });
 
-            if (user.Role != "Admin" && user.Role != "Agent" && ticket.RequesterId != user.Id)
+            bool isStaff = user.Role == "Admin" || user.Role == "Agent";
+            if (!isStaff && ticket.RequesterId != user.Id)
             {
                 return Json(new { success = false, message = "Unauthorized: You cannot comment on someone else's ticket." });
             }
+
+            bool finalIsInternal = isStaff && isInternal;
 
             var comment = new Comment
             {
                 TicketId = ticketId,
                 UserId = user.Id,
                 Text = text ?? "",
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = DateTime.UtcNow,
+                IsInternal = finalIsInternal
             };
 
             await _ticketService.AddCommentAsync(comment);
@@ -391,10 +389,76 @@ namespace IT_Helpdesk_Platform.Controllers
                 date = comment.CreatedAt.ToString("MMM dd, yyyy, HH:mm"),
                 text = comment.Text ?? "",
                 role = user.Role ?? "User",
+                isInternal = finalIsInternal,
                 profilePic = validProfilePic,
                 isOwn = true,
                 attachments = uploadedFilePaths
             });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CloseWithFeedback(int ticketId, int? satisfactionRating, string? feedbackComment)
+        {
+            var ticket = await _ticketService.GetTicketDetailsAsync(ticketId);
+            if (ticket == null) return NotFound();
+
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return Challenge();
+
+            if (ticket.RequesterId != user.Id && user.Role != "Admin")
+            {
+                return Forbid();
+            }
+
+            if (satisfactionRating.HasValue && (satisfactionRating.Value < 1 || satisfactionRating.Value > 5))
+            {
+                TempData["ErrorMessage"] = "Satisfaction rating must be between 1 and 5 stars.";
+                return RedirectToAction("ViewTicket", new { id = ticketId });
+            }
+
+            string? prevStatus = ticket.Status;
+            DateTime? prevResolvedAt = ticket.ResolvedAt;
+            DateTime? prevClosedAt = ticket.ClosedAt;
+
+            _ticketService.ApplyStatusTransition(ticket, "Closed", prevStatus, prevResolvedAt, prevClosedAt);
+            if (satisfactionRating.HasValue)
+            {
+                ticket.SatisfactionRating = satisfactionRating.Value;
+            }
+            ticket.FeedbackComment = string.IsNullOrWhiteSpace(feedbackComment) ? null : feedbackComment.Trim();
+
+            ClearTicketNavigationProperties(ticket);
+            await _ticketService.UpdateTicketAsync(ticket);
+
+            TempData["SuccessMessage"] = "Ticket closed. Thank you for your feedback!";
+            return RedirectToAction("ViewTicket", new { id = ticketId });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ReopenTicket(int ticketId)
+        {
+            var ticket = await _ticketService.GetTicketDetailsAsync(ticketId);
+            if (ticket == null) return NotFound();
+
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return Challenge();
+
+            bool isStaff = user.Role == "Admin" || user.Role == "Agent";
+            if (!isStaff && ticket.RequesterId != user.Id)
+            {
+                return Forbid();
+            }
+
+            string targetStatus = ticket.AssignedAgentId.HasValue ? "In Progress" : "Open";
+            _ticketService.ApplyStatusTransition(ticket, targetStatus, ticket.Status, ticket.ResolvedAt, ticket.ClosedAt);
+
+            ClearTicketNavigationProperties(ticket);
+            await _ticketService.UpdateTicketAsync(ticket);
+
+            TempData["SuccessMessage"] = $"Ticket reopened ({targetStatus}).";
+            return RedirectToAction("ViewTicket", new { id = ticketId });
         }
 
         [HttpPost]
@@ -406,25 +470,13 @@ namespace IT_Helpdesk_Platform.Controllers
             if (ticket == null) return NotFound();
 
             bool priorityChanged = !string.Equals(ticket.Priority, Priority, StringComparison.OrdinalIgnoreCase);
-            bool isNewStatusResolvedOrClosed = string.Equals(Status, "Resolved", StringComparison.OrdinalIgnoreCase) || string.Equals(Status, "Closed", StringComparison.OrdinalIgnoreCase);
-            bool wasResolvedOrClosed = string.Equals(ticket.Status, "Resolved", StringComparison.OrdinalIgnoreCase) || string.Equals(ticket.Status, "Closed", StringComparison.OrdinalIgnoreCase);
+            string? previousStatus = ticket.Status;
+            DateTime? previousResolvedAt = ticket.ResolvedAt;
+            DateTime? previousClosedAt = ticket.ClosedAt;
 
-            ticket.Status = Status;
             ticket.Priority = Priority;
             ticket.AssignedAgentId = AssignedAgentId;
-
-            if (isNewStatusResolvedOrClosed)
-            {
-                if (!wasResolvedOrClosed || !ticket.ResolvedAt.HasValue)
-                {
-                    ticket.ResolvedAt = DateTime.UtcNow;
-                }
-            }
-            else
-            {
-                // Ticket reopened -> clear ResolvedAt so timer uses current time
-                ticket.ResolvedAt = null;
-            }
+            _ticketService.ApplyStatusTransition(ticket, Status, previousStatus, previousResolvedAt, previousClosedAt);
 
             // Recalculate SLA DueDate from original CreatedAt when priority changes
             if (priorityChanged || !ticket.DueDate.HasValue)
@@ -432,16 +484,21 @@ namespace IT_Helpdesk_Platform.Controllers
                 ticket.DueDate = _ticketService.CalculateDueDate(Priority, ticket.CreatedAt);
             }
 
-            ticket.Requester = null!;
-            ticket.AssignedAgent = null!;
-            ticket.Category = null!;
-            ticket.Comments = null!;
-            ticket.Attachments = null!;
+            ClearTicketNavigationProperties(ticket);
 
             await _ticketService.UpdateTicketAsync(ticket);
             TempData["SuccessMessage"] = "Ticket properties updated successfully.";
 
             return RedirectToAction("ViewTicket", new { id = TicketId });
+        }
+
+        private static void ClearTicketNavigationProperties(Ticket ticket)
+        {
+            ticket.Requester = null!;
+            ticket.AssignedAgent = null!;
+            ticket.Category = null!;
+            ticket.Comments = null!;
+            ticket.Attachments = null!;
         }
 
         private void ClearTicketModelState()

@@ -27,6 +27,41 @@ namespace IT_Helpdesk_Platform.Services
         public DateTime CalculateDueDate(string? priority, DateTime createdAt) =>
             CalculateDueDateStatic(priority, createdAt);
 
+        public void ApplyStatusTransition(Ticket ticket, string newStatus, string? previousStatus = null, DateTime? previousResolvedAt = null, DateTime? previousClosedAt = null)
+        {
+            ApplyStatusTransitionStatic(ticket, newStatus, previousStatus, previousResolvedAt, previousClosedAt);
+        }
+
+        public static void ApplyStatusTransitionStatic(Ticket ticket, string newStatus, string? previousStatus = null, DateTime? previousResolvedAt = null, DateTime? previousClosedAt = null)
+        {
+            ticket.Status = newStatus;
+            var now = DateTime.UtcNow;
+
+            bool isResolved = string.Equals(newStatus, "Resolved", StringComparison.OrdinalIgnoreCase);
+            bool isClosed = string.Equals(newStatus, "Closed", StringComparison.OrdinalIgnoreCase);
+            bool wasResolvedOrClosed = string.Equals(previousStatus, "Resolved", StringComparison.OrdinalIgnoreCase) ||
+                                       string.Equals(previousStatus, "Closed", StringComparison.OrdinalIgnoreCase);
+
+            if (isResolved)
+            {
+                ticket.ResolvedAt = (wasResolvedOrClosed && previousResolvedAt.HasValue) ? previousResolvedAt : now;
+                ticket.ClosedAt = null;
+            }
+            else if (isClosed)
+            {
+                ticket.ResolvedAt = previousResolvedAt ?? ticket.ResolvedAt ?? now;
+                ticket.ClosedAt = (string.Equals(previousStatus, "Closed", StringComparison.OrdinalIgnoreCase) && previousClosedAt.HasValue)
+                    ? previousClosedAt
+                    : now;
+            }
+            else
+            {
+                // Reopened to Open / In Progress -> reset resolution & closure timestamps
+                ticket.ResolvedAt = null;
+                ticket.ClosedAt = null;
+            }
+        }
+
         public static DateTime CalculateDueDateStatic(string? priority, DateTime createdAt) =>
             (priority ?? "").ToLower() switch
             {

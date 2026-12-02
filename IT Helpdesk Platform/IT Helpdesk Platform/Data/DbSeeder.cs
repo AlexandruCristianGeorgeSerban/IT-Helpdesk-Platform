@@ -543,11 +543,14 @@ namespace IT_Helpdesk_Platform.Data
                         {
                             Title = "Display flashes black after Windows graphics driver update",
                             Description = "Internal laptop monitor flickers and goes black intermittently while external HDMI screen works properly. Resolved by rolling back display driver and setting 60Hz.",
-                            Status = "Resolved",
+                            Status = "Closed",
                             Priority = "High",
                             CreatedAt = now.AddDays(-14),
                             DueDate = now.AddDays(-13),
                             ResolvedAt = now.AddDays(-13).AddHours(-4),
+                            ClosedAt = now.AddDays(-13),
+                            SatisfactionRating = 5,
+                            FeedbackComment = "Display issue was fixed quickly and the driver rollback worked on the first try.",
                             CategoryId = catMap["Hardware"],
                             RequesterId = client2.Id,
                             AssignedAgentId = agent1.Id
@@ -569,11 +572,14 @@ namespace IT_Helpdesk_Platform.Data
                         {
                             Title = "Cannot connect to corporate VPN after domain password change",
                             Description = "VPN client reports authentication failure and connection timeout even though new password works in browser. Cleared Windows Credential Manager cache.",
-                            Status = "Resolved",
+                            Status = "Closed",
                             Priority = "High",
                             CreatedAt = now.AddDays(-10),
                             DueDate = now.AddDays(-9),
                             ResolvedAt = now.AddDays(-9).AddHours(-2),
+                            ClosedAt = now.AddDays(-9),
+                            SatisfactionRating = 5,
+                            FeedbackComment = "Credential cache reset instructions solved it immediately.",
                             CategoryId = catMap["Network"],
                             RequesterId = client2.Id,
                             AssignedAgentId = agent2.Id
@@ -582,11 +588,14 @@ namespace IT_Helpdesk_Platform.Data
                         {
                             Title = "Remote access VPN error 412 connection timed out",
                             Description = "Unable to establish VPN tunnel to office gateway. Reinstalled OpenVPN network tap adapter and refreshed security token.",
-                            Status = "Resolved",
+                            Status = "Closed",
                             Priority = "High",
                             CreatedAt = now.AddDays(-9),
                             DueDate = now.AddDays(-8),
                             ResolvedAt = now.AddDays(-8).AddHours(5), // Late resolution example
+                            ClosedAt = now.AddDays(-8).AddHours(6),
+                            SatisfactionRating = 3,
+                            FeedbackComment = "Solution worked well, though SLA response took slightly longer than expected.",
                             CategoryId = catMap["Network"],
                             RequesterId = employee.Id,
                             AssignedAgentId = agent2.Id
@@ -608,11 +617,14 @@ namespace IT_Helpdesk_Platform.Data
                         {
                             Title = "Request to install Visual Studio 2022 and SQL Server Management Studio",
                             Description = "Need software installation and developer license activation for C# .NET project on new workstation.",
-                            Status = "Resolved",
+                            Status = "Closed",
                             Priority = "Low",
                             CreatedAt = now.AddDays(-7),
                             DueDate = now.AddDays(-5),
                             ResolvedAt = now.AddDays(-5).AddHours(-10),
+                            ClosedAt = now.AddDays(-5),
+                            SatisfactionRating = 4,
+                            FeedbackComment = "License provisioned cleanly.",
                             CategoryId = catMap["Software"],
                             RequesterId = client2.Id,
                             AssignedAgentId = agent3.Id
@@ -728,7 +740,16 @@ namespace IT_Helpdesk_Platform.Data
                             TicketId = firstTicket.Id,
                             UserId = employee.Id,
                             CreatedAt = now.AddDays(-1).AddHours(2),
-                            Text = "I just finished the driver update, but the flickering is still happening when both screens are active. Should I bring the laptop in?"
+                            Text = "I just finished the driver update, but the flickering is still happening when both screens are active. Should I bring the laptop in?",
+                            IsInternal = false
+                        },
+                        new Comment
+                        {
+                            TicketId = firstTicket.Id,
+                            UserId = agent1.Id,
+                            CreatedAt = now.AddDays(-1).AddHours(3),
+                            Text = "Internal diagnostics: Checked warranty batch on this Dell Latitude series; likely faulty eDP display cable. Reserve spare LCD panel before user visit.",
+                            IsInternal = true
                         }
                     );
                     await context.SaveChangesAsync();

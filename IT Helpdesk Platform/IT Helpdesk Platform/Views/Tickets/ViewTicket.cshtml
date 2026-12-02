@@ -1,8 +1,14 @@
+@using Microsoft.AspNetCore.Identity
+@using IT_Helpdesk_Platform.Models
+@inject UserManager<User> UserManager
 @model IT_Helpdesk_Platform.Models.Ticket
 
 @{
     ViewData["Title"] = "Ticket Details";
     bool isResolvedOrClosed = Model.Status == "Resolved" || Model.Status == "Closed";
+    var currentUser = await UserManager.GetUserAsync(User);
+    bool isRequester = currentUser != null && Model.RequesterId == currentUser.Id;
+    bool isITStaff = User.IsInRole("Admin") || User.IsInRole("Agent");
 
     var statusClass = Model.Status switch
     {
@@ -23,7 +29,6 @@
     };
 
     var chatCardClass = isResolvedOrClosed ? "opacity-75" : "";
-    bool isITStaff = User.IsInRole("Admin") || User.IsInRole("Agent");
 }
 
 <div class="container main-container mt-4">
@@ -78,21 +83,14 @@
                         </div>
                     </div>
 
-                    @foreach (var comment in Model.Comments?.OrderBy(c => c.CreatedAt) ?? Enumerable.Empty<Comment>())
+                    @foreach (var comment in (Model.Comments ?? Enumerable.Empty<Comment>())
+                        .Where(c => isITStaff || !c.IsInternal)
+                        .OrderBy(c => c.CreatedAt))
                     {
-                        string bubbleBorderClass = "border-secondary-subtle";
-                        string avatarBgClass = "bg-primary";
-                        
-                        if (comment.User?.Role == "Admin")
-                        {
-                            bubbleBorderClass = "border-danger border-2";
-                            avatarBgClass = "bg-danger";
-                        }
-                        else if (comment.User?.Role == "Agent")
-                        {
-                            bubbleBorderClass = "border-success border-2";
-                            avatarBgClass = "bg-success";
-                        }
+                        string bubbleBorderClass = comment.IsInternal
+                            ? "border-warning border-2 bg-warning-subtle"
+                            : (comment.User?.Role == "Admin" ? "border-danger border-2" : (comment.User?.Role == "Agent" ? "border-success border-2" : "border-secondary-subtle"));
+                        string avatarBgClass = comment.User?.Role == "Admin" ? "bg-danger" : (comment.User?.Role == "Agent" ? "bg-success" : "bg-primary");
 
                         bool commentUserHasPic = false;
                         if (!string.IsNullOrEmpty(comment.User?.ProfilePicturePath))
@@ -118,7 +116,7 @@
                                 }
                             </div>
                             <div class="flex-grow-1 ms-3">
-                                <div class="p-3 border rounded bg-white shadow-sm @bubbleBorderClass">
+                                <div class="p-3 border rounded shadow-sm @bubbleBorderClass @(comment.IsInternal ? "" : "bg-white")">
                                     <strong>@(comment.User?.FirstName ?? "Unknown") @(comment.User?.LastName ?? "User")</strong>
                 
                                     @if (comment.User?.Role == "Admin")
@@ -128,6 +126,11 @@
                                     else if (comment.User?.Role == "Agent")
                                     {
                                         <span class="badge bg-success ms-1 shadow-sm">IT Agent</span>
+                                    }
+
+                                    @if (comment.IsInternal)
+                                    {
+                                        <span class="badge bg-warning text-dark ms-1 shadow-sm"><i class="bi bi-eye-slash-fill me-1"></i>Internal Note</span>
                                     }
 
                                     <span class="text-muted small ms-2">@comment.CreatedAt.ToString("MMM dd, yyyy, HH:mm")</span>
@@ -153,10 +156,19 @@
                 @if (isResolvedOrClosed)
                 {
                     <div class="mt-4 pt-3 border-top text-center">
-                        <p class="text-muted mb-0">
+                        <p class="text-muted mb-2">
                             <i class="bi bi-lock-fill"></i>
                             This ticket is @(Model.Status?.ToLower() ?? "closed") and locked for new replies.
                         </p>
+                        @if (isRequester || isITStaff)
+                        {
+                            <form asp-action="ReopenTicket" method="post" class="d-inline">
+                                <input type="hidden" name="ticketId" value="@Model.Id" />
+                                <button type="submit" class="btn btn-outline-warning btn-sm">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen Ticket
+                                </button>
+                            </form>
+                        }
                     </div>
                 }
                 else
@@ -166,12 +178,24 @@
                         <div class="mb-3">
                             <textarea class="form-control bg-light mb-2" id="commentText" rows="3" placeholder="Type your reply here..."></textarea>
     
-                            <div class="d-flex align-items-center gap-2 mt-2">
-                                <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
-                                    <i class="bi bi-paperclip me-1"></i> Choose Files
-                                </label>
-                                <input type="file" id="replyFiles" name="replyFiles" multiple accept="image/*" class="d-none" onchange="updateFileLabel(this)" />
-                                <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
+                                        <i class="bi bi-paperclip me-1"></i> Choose Files
+                                    </label>
+                                    <input type="file" id="replyFiles" name="replyFiles" multiple accept="image/*" class="d-none" onchange="updateFileLabel(this)" />
+                                    <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
+                                </div>
+
+                                @if (isITStaff)
+                                {
+                                    <div class="form-check form-switch mb-0">
+                                        <input class="form-check-input" type="checkbox" id="isInternalNote">
+                                        <label class="form-check-label small fw-bold text-warning-emphasis" for="isInternalNote">
+                                            <i class="bi bi-eye-slash-fill me-1"></i>Internal IT Note (hidden from client)
+                                        </label>
+                                    </div>
+                                }
                             </div>
                         </div>
                         
@@ -217,12 +241,38 @@
                                     <span>Resolved on: @Model.ResolvedAt.Value.ToString("MMM dd, yyyy, HH:mm")</span>
                                 </div>
                             }
+                            @if (Model.ClosedAt.HasValue)
+                            {
+                                <div class="mt-1 text-muted small">
+                                    <i class="bi bi-archive-fill text-secondary me-1"></i>
+                                    <span>Closed on: @Model.ClosedAt.Value.ToString("MMM dd, yyyy, HH:mm")</span>
+                                </div>
+                            }
                         }
                         else
                         {
                             <span class="text-muted">Not specified</span>
                         }
                     </li>
+                    @if (Model.SatisfactionRating.HasValue)
+                    {
+                        <li class="mb-3">
+                            <span class="text-muted d-block small fw-bold">Customer Satisfaction (CSAT)</span>
+                            <div class="mt-1">
+                                <span class="badge bg-warning-subtle text-dark border border-warning-subtle rounded-pill">
+                                    @for (int s = 1; s <= 5; s++)
+                                    {
+                                        <i class="bi @(s <= Model.SatisfactionRating.Value ? "bi-star-fill text-warning" : "bi-star text-muted")"></i>
+                                    }
+                                    <span class="ms-1 fw-bold">@Model.SatisfactionRating / 5</span>
+                                </span>
+                                @if (!string.IsNullOrWhiteSpace(Model.FeedbackComment))
+                                {
+                                    <p class="small text-muted fst-italic mb-0 mt-1">"@Model.FeedbackComment"</p>
+                                }
+                            </div>
+                        </li>
+                    }
                     <li class="mb-3">
                         <span class="text-muted d-block small fw-bold">Priority</span>
                         <span class="badge @priorityTextClass">@Model.Priority</span>
@@ -288,6 +338,40 @@
                             </a>
                         }
                     </div>
+                </div>
+            }
+
+            @if (Model.Status == "Resolved" && (isRequester || User.IsInRole("Admin")))
+            {
+                <div class="content-card border-primary border border-2 shadow-sm bg-white p-4 rounded mb-4">
+                    <h6 class="mb-2 fw-bold text-primary">
+                        <i class="bi bi-star-half me-2"></i>Confirm Resolution &amp; Feedback
+                    </h6>
+                    <p class="small text-muted mb-3">If your issue is resolved, confirm closure and rate your support experience (CSAT).</p>
+
+                    <form asp-action="CloseWithFeedback" method="post">
+                        <input type="hidden" name="ticketId" value="@Model.Id" />
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted">Satisfaction Rating (1–5 Stars)</label>
+                            <select name="satisfactionRating" class="form-select form-select-sm" required>
+                                <option value="5" selected>★★★★★ (5 - Excellent)</option>
+                                <option value="4">★★★★☆ (4 - Good)</option>
+                                <option value="3">★★★☆☆ (3 - Average)</option>
+                                <option value="2">★★☆☆☆ (2 - Poor)</option>
+                                <option value="1">★☆☆☆☆ (1 - Very Poor)</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted">Optional Feedback Comment</label>
+                            <textarea name="feedbackComment" class="form-control form-control-sm" rows="2" placeholder="Share any feedback about the resolution..."></textarea>
+                        </div>
+
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold shadow-sm">
+                            <i class="bi bi-check2-circle me-1"></i> Confirm &amp; Close Ticket
+                        </button>
+                    </form>
                 </div>
             }
 
@@ -373,6 +457,80 @@
             }
         }
 
+        function appendChatMessage(res) {
+            var bubbleBorderClass = res.isInternal ? "border-warning border-2 bg-warning-subtle" : "border-secondary-subtle";
+            var avatarBgClass = "bg-primary";
+            var badgeText = "";
+            var badgeClass = "";
+
+            if (res.role === "Admin") {
+                if (!res.isInternal) bubbleBorderClass = "border-danger border-2";
+                avatarBgClass = "bg-danger";
+                badgeText = "Administrator";
+                badgeClass = "badge bg-danger ms-1 shadow-sm";
+            } else if (res.role === "Agent") {
+                if (!res.isInternal) bubbleBorderClass = "border-success border-2";
+                avatarBgClass = "bg-success";
+                badgeText = "IT Agent";
+                badgeClass = "badge bg-success ms-1 shadow-sm";
+            }
+
+            var $avatarContainer = $('<div>').addClass('flex-shrink-0');
+            if (res.profilePic) {
+                $avatarContainer.append(
+                    $('<img>')
+                        .attr('src', res.profilePic)
+                        .attr('alt', 'Avatar')
+                        .addClass('rounded-circle shadow-sm')
+                        .css({ width: '45px', height: '45px', objectFit: 'cover' })
+                );
+            } else {
+                var initials = (res.userName || 'U').split(' ').filter(Boolean).map(function (n) { return n[0]; }).join('');
+                $avatarContainer.append(
+                    $('<div>')
+                        .addClass(avatarBgClass + ' text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm')
+                        .css({ width: '45px', height: '45px' })
+                        .text(initials)
+                );
+            }
+
+            var $bubble = $('<div>').addClass('p-3 border rounded shadow-sm ' + bubbleBorderClass + (res.isInternal ? '' : ' bg-white'));
+            $bubble.append($('<strong>').text(res.userName || 'User'));
+            if (badgeText) {
+                $bubble.append(' ').append($('<span>').addClass(badgeClass).text(badgeText));
+            }
+            if (res.isInternal) {
+                $bubble.append(' ').append(
+                    $('<span>').addClass('badge bg-warning text-dark ms-1 shadow-sm')
+                        .append($('<i>').addClass('bi bi-eye-slash-fill me-1'))
+                        .append(document.createTextNode('Internal Note'))
+                );
+            }
+            $bubble.append($('<span>').addClass('text-muted small ms-2').text(res.date || ''));
+            $bubble.append($('<p>').addClass('mb-0 mt-2').text(res.text || ''));
+
+            if (res.attachments && res.attachments.length > 0) {
+                var $attachmentsDiv = $('<div>').addClass('mt-2 d-flex flex-wrap gap-2');
+                res.attachments.forEach(function (path) {
+                    var $link = $('<a>').attr('href', path).attr('target', '_blank');
+                    $link.append(
+                        $('<img>')
+                            .attr('src', path)
+                            .addClass('img-thumbnail')
+                            .css({ maxHeight: '80px', objectFit: 'cover' })
+                    );
+                    $attachmentsDiv.append($link);
+                });
+                $bubble.append($attachmentsDiv);
+            }
+
+            var $msgRow = $('<div>').addClass('d-flex mb-4')
+                .append($avatarContainer)
+                .append($('<div>').addClass('flex-grow-1 ms-3').append($bubble));
+
+            $('#chatThread').append($msgRow);
+        }
+
         function sendReply(ticketId) {
             var text = $('#commentText').val();
             var files = $('#replyFiles')[0].files;
@@ -385,6 +543,7 @@
             var formData = new FormData();
             formData.append('ticketId', ticketId);
             formData.append('text', text);
+            formData.append('isInternal', $('#isInternalNote').is(':checked'));
 
             var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
             if (tokenInput) {
@@ -403,70 +562,7 @@
                 contentType: false,
                 success: function (res) {
                     if (res.success) {
-                        var bubbleBorderClass = "border-secondary-subtle";
-                        var avatarBgClass = "bg-primary";
-                        var badgeText = "";
-                        var badgeClass = "";
-
-                        if (res.role === "Admin") {
-                            bubbleBorderClass = "border-danger border-2";
-                            avatarBgClass = "bg-danger";
-                            badgeText = "Administrator";
-                            badgeClass = "badge bg-danger ms-1 shadow-sm";
-                        } else if (res.role === "Agent") {
-                            bubbleBorderClass = "border-success border-2";
-                            avatarBgClass = "bg-success";
-                            badgeText = "IT Agent";
-                            badgeClass = "badge bg-success ms-1 shadow-sm";
-                        }
-
-                        var $avatarContainer = $('<div>').addClass('flex-shrink-0');
-                        if (res.profilePic) {
-                            $avatarContainer.append(
-                                $('<img>')
-                                    .attr('src', res.profilePic)
-                                    .attr('alt', 'Avatar')
-                                    .addClass('rounded-circle shadow-sm')
-                                    .css({ width: '45px', height: '45px', objectFit: 'cover' })
-                            );
-                        } else {
-                            var initials = (res.userName || 'U').split(' ').filter(Boolean).map(function (n) { return n[0]; }).join('');
-                            $avatarContainer.append(
-                                $('<div>')
-                                    .addClass(avatarBgClass + ' text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm')
-                                    .css({ width: '45px', height: '45px' })
-                                    .text(initials)
-                            );
-                        }
-
-                        var $bubble = $('<div>').addClass('p-3 border rounded bg-white shadow-sm ' + bubbleBorderClass);
-                        $bubble.append($('<strong>').text(res.userName || 'User'));
-                        if (badgeText) {
-                            $bubble.append(' ').append($('<span>').addClass(badgeClass).text(badgeText));
-                        }
-                        $bubble.append($('<span>').addClass('text-muted small ms-2').text(res.date || ''));
-                        $bubble.append($('<p>').addClass('mb-0 mt-2').text(res.text || ''));
-
-                        if (res.attachments && res.attachments.length > 0) {
-                            var $attachmentsDiv = $('<div>').addClass('mt-2 d-flex flex-wrap gap-2');
-                            res.attachments.forEach(function (path) {
-                                var $link = $('<a>').attr('href', path).attr('target', '_blank');
-                                $link.append(
-                                    $('<img>')
-                                        .attr('src', path)
-                                        .addClass('img-thumbnail')
-                                        .css({ maxHeight: '80px', objectFit: 'cover' })
-                                );
-                                $attachmentsDiv.append($link);
-                            });
-                            $bubble.append($attachmentsDiv);
-                        }
-
-                        var $msgRow = $('<div>').addClass('d-flex mb-4')
-                            .append($avatarContainer)
-                            .append($('<div>').addClass('flex-grow-1 ms-3').append($bubble));
-
-                        $('#chatThread').append($msgRow);
+                        appendChatMessage(res);
                         $('#commentText').val('');
                         $('#replyFiles').val('');
                         $('#fileChosenLabel').text('No file chosen');
