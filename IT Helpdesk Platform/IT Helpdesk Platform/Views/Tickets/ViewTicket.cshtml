@@ -275,7 +275,7 @@
                     }
                     <li class="mb-3">
                         <span class="text-muted d-block small fw-bold">Priority</span>
-                        <span class="badge @priorityTextClass">@Model.Priority</span>
+                        <span id="ticketPriorityBadge" class="badge @priorityTextClass">@Model.Priority</span>
                     </li>
                     <li class="mb-0">
                         <span class="text-muted d-block small fw-bold">Assigned to</span>
@@ -553,6 +553,16 @@
                             upd.status === 'Open' ? 'bg-primary' :
                             upd.status === 'In Progress' ? 'bg-warning' :
                             upd.status === 'Resolved' ? 'bg-success' : 'bg-secondary'
+                        );
+                    }
+                    const prioBadge = document.getElementById('ticketPriorityBadge');
+                    if (prioBadge && upd.priority) {
+                        prioBadge.textContent = upd.priority;
+                        prioBadge.className = 'badge ' + (
+                            upd.priority === 'Low' ? 'bg-secondary' :
+                            upd.priority === 'Medium' ? 'bg-info' :
+                            upd.priority === 'High' ? 'bg-danger' :
+                            upd.priority === 'Critical' ? 'bg-critical' : 'bg-secondary'
                         );
                     }
                 });
