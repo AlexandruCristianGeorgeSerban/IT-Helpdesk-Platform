@@ -67,6 +67,8 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IRecommendationService, RecommendationService>();
 builder.Services.AddSingleton<ITicketPredictionService, TicketPredictionService>();
+builder.Services.AddSingleton<SlaMonitorService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SlaMonitorService>());
 builder.Services.AddSignalR();
 
 var app = builder.Build();
