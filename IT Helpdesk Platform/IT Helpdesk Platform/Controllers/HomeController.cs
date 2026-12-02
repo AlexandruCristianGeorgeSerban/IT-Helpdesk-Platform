@@ -86,6 +86,12 @@ namespace IT_Helpdesk_Platform.Controllers
             var staffWorkloads = await _ticketService.GetStaffWorkloadScoresAsync();
             ViewBag.TotalTeamWorkload = staffWorkloads.Values.Sum();
 
+            var ratedTickets = tickets.Where(t => t.SatisfactionRating.HasValue).ToList();
+            ViewBag.RatedTicketsCount = ratedTickets.Count;
+            ViewBag.AverageCsat = ratedTickets.Any()
+                ? Math.Round(ratedTickets.Average(t => t.SatisfactionRating!.Value), 2)
+                : 0.0;
+
             return View();
         }
 
