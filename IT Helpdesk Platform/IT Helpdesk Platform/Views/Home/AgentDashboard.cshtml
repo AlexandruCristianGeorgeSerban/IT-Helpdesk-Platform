@@ -124,11 +124,46 @@
 
         <div class="col-md-4 mb-3">
             <div class="content-card h-100 bg-light">
-                <h4><i class="bi bi-bell me-2"></i>Notifications</h4>
-                <p class="text-muted small mt-3">No urgent notifications at this time.</p>
+                <div class="d-flex justify-content-between align-items-center">
+                    <h4 class="mb-0"><i class="bi bi-bell me-2"></i>Notifications</h4>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill small">Live SignalR</span>
+                </div>
+                <div id="liveNotificationsList" class="mt-3">
+                    <p id="noNotificationsMsg" class="text-muted small mb-0">No urgent notifications at this time.</p>
+                </div>
             </div>
         </div>
     </div>
 </div>
 
 <partial name="_BackToTop" />
+
+@section Scripts {
+    <script>
+        window.onLiveAgentNotification = function (n) {
+            const list = document.getElementById('liveNotificationsList');
+            const emptyMsg = document.getElementById('noNotificationsMsg');
+            if (!list) return;
+            if (emptyMsg) emptyMsg.remove();
+
+            const item = document.createElement('div');
+            item.className = 'alert alert-' + (n.level === 'danger' ? 'danger' : (n.level === 'warning' ? 'warning' : 'info')) + ' py-2 px-3 mb-2 shadow-sm small';
+
+            const titleEl = document.createElement('strong');
+            titleEl.textContent = n.title || 'Alert';
+            const msgEl = document.createElement('div');
+            msgEl.textContent = n.message || '';
+            item.append(titleEl, msgEl);
+
+            if (n.ticketId) {
+                const link = document.createElement('a');
+                link.href = '/Tickets/ViewTicket/' + encodeURIComponent(n.ticketId);
+                link.className = 'd-inline-block mt-1 fw-bold text-decoration-none';
+                link.textContent = 'View Ticket #' + n.ticketId + ' →';
+                item.appendChild(link);
+            }
+
+            list.prepend(item);
+        };
+    </script>
+}

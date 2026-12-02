@@ -43,7 +43,7 @@
             <div class="content-card mb-4 shadow-sm p-4 bg-white rounded">
                 <div class="d-flex justify-content-between align-items-center mb-3">
                     <h3 class="mb-0">#@Model.Id - @Model.Title</h3>
-                    <span class="badge @statusClass fs-6 px-3">@Model.Status</span>
+                    <span id="ticketStatusBadge" class="badge @statusClass fs-6 px-3">@Model.Status</span>
                 </div>
                 <hr>
                 <p class="fw-bold text-secondary mb-1">Description:</p>
@@ -102,7 +102,7 @@
                             }
                         }
 
-                        <div class="d-flex mb-4">
+                        <div class="d-flex mb-4" data-comment-id="@comment.Id">
                             <div class="flex-shrink-0">
                                 @if (commentUserHasPic)
                                 {
@@ -458,6 +458,9 @@
         }
 
         function appendChatMessage(res) {
+            if (res.commentId && document.querySelector('[data-comment-id="' + res.commentId + '"]')) {
+                return;
+            }
             var bubbleBorderClass = res.isInternal ? "border-warning border-2 bg-warning-subtle" : "border-secondary-subtle";
             var avatarBgClass = "bg-primary";
             var badgeText = "";
@@ -525,11 +528,38 @@
             }
 
             var $msgRow = $('<div>').addClass('d-flex mb-4')
+                .attr('data-comment-id', res.commentId || '')
                 .append($avatarContainer)
                 .append($('<div>').addClass('flex-grow-1 ms-3').append($bubble));
 
             $('#chatThread').append($msgRow);
         }
+
+        $(document).ready(function () {
+            window.currentTicketRoomId = @Model.Id;
+            if (window.helpdeskHubConnection) {
+                window.helpdeskHubConnection.on('ReceiveComment', function (res) {
+                    if (res && res.ticketId === @Model.Id) {
+                        appendChatMessage(res);
+                    }
+                });
+
+                window.helpdeskHubConnection.on('ReceiveTicketUpdate', function (upd) {
+                    if (!upd || upd.ticketId !== @Model.Id) return;
+                    const badge = document.getElementById('ticketStatusBadge');
+                    if (badge && upd.status) {
+                        badge.textContent = upd.status;
+                        badge.className = 'badge fs-6 px-3 ' + (
+                            upd.status === 'Open' ? 'bg-primary' :
+                            upd.status === 'In Progress' ? 'bg-warning' :
+                            upd.status === 'Resolved' ? 'bg-success' : 'bg-secondary'
+                        );
+                    }
+                });
+
+                window.joinTicketHubGroup(@Model.Id);
+            }
+        });
 
         function sendReply(ticketId) {
             var text = $('#commentText').val();
