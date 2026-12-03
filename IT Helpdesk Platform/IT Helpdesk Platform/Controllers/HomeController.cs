@@ -22,6 +22,8 @@ namespace IT_Helpdesk_Platform.Controllers
             _userManager = userManager;
         }
 
+        public IActionResult Index() => RedirectToAction(nameof(GuestDashboard));
+
         // 1. Dashboard for guests
         public IActionResult GuestDashboard()
         {
