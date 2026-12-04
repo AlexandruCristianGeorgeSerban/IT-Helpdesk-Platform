@@ -133,14 +133,26 @@ namespace IT_Helpdesk_Platform.Services
 
                 string alertMessage = $"{ticket.Title}.{escalationSuffix}";
 
-                await _hubContext.Clients.Group(TicketHub.StaffAlertsGroup)
-                    .SendAsync("ReceiveToastNotification", new
-                    {
-                        ticketId = ticket.Id,
-                        title = alertTitle,
-                        message = alertMessage,
-                        level = isBreached ? "danger" : "warning"
-                    }, cancellationToken);
+                var alertPayload = new
+                {
+                    ticketId = ticket.Id,
+                    title = alertTitle,
+                    message = alertMessage,
+                    level = isBreached ? "danger" : "warning"
+                };
+
+                // Target the responsible agent + administrators rather than broadcasting to unrelated agents
+                if (ticket.AssignedAgentId.HasValue)
+                {
+                    await _hubContext.Clients
+                        .Groups(TicketHub.UserGroupName(ticket.AssignedAgentId.Value), TicketHub.AdminAlertsGroup)
+                        .SendAsync("ReceiveToastNotification", alertPayload, cancellationToken);
+                }
+                else
+                {
+                    await _hubContext.Clients.Group(TicketHub.StaffAlertsGroup)
+                        .SendAsync("ReceiveToastNotification", alertPayload, cancellationToken);
+                }
 
                 _handledSlaStage[ticket.Id] = targetStage;
                 processedCount++;

@@ -49,7 +49,9 @@ namespace IT_Helpdesk_Platform.Services
             }
             else if (isClosed)
             {
-                ticket.ResolvedAt = previousResolvedAt ?? ticket.ResolvedAt ?? now;
+                // Preserve ResolvedAt only if the ticket was already resolved prior to closing;
+                // closing an unresolved ticket directly must never stamp it as resolved.
+                ticket.ResolvedAt = (wasResolvedOrClosed && previousResolvedAt.HasValue) ? previousResolvedAt : null;
                 ticket.ClosedAt = (string.Equals(previousStatus, "Closed", StringComparison.OrdinalIgnoreCase) && previousClosedAt.HasValue)
                     ? previousClosedAt
                     : now;
@@ -72,7 +74,7 @@ namespace IT_Helpdesk_Platform.Services
                 _ => createdAt.AddDays(3)
             };
 
-        public async Task CreateTicketAsync(Ticket ticket, bool isUserSubmission = false)
+        public async Task CreateTicketAsync(Ticket ticket, bool isUserSubmission = false, int? targetDepartmentId = null)
         {
             var baseTime = ticket.CreatedAt == default ? DateTime.UtcNow : ticket.CreatedAt;
             ticket.CreatedAt = baseTime;
@@ -81,7 +83,7 @@ namespace IT_Helpdesk_Platform.Services
             // Smart Agent Routing: auto-assign ticket to least-loaded agent if unassigned
             if (ticket.AssignedAgentId == null || ticket.AssignedAgentId == 0)
             {
-                var leastLoadedAgent = await GetLeastLoadedAgentAsync(ticket.CategoryId);
+                var leastLoadedAgent = await GetLeastLoadedAgentAsync(ticket.CategoryId, targetDepartmentId);
                 if (leastLoadedAgent != null)
                 {
                     ticket.AssignedAgentId = leastLoadedAgent.Id;
@@ -230,7 +232,7 @@ namespace IT_Helpdesk_Platform.Services
             return scores;
         }
 
-        public async Task<User?> GetLeastLoadedAgentAsync(int? categoryId = null)
+        public async Task<User?> GetLeastLoadedAgentAsync(int? categoryId = null, int? targetDepartmentId = null)
         {
             var allStaff = (await GetSupportStaffAsync()).ToList();
 
@@ -243,6 +245,21 @@ namespace IT_Helpdesk_Platform.Services
             if (!agents.Any()) return null;
 
             var workloads = await GetStaffWorkloadScoresAsync();
+
+            if (targetDepartmentId.HasValue && targetDepartmentId.Value > 0)
+            {
+                var departmentStaff = agents
+                    .Where(u => u.DepartmentId == targetDepartmentId.Value)
+                    .ToList();
+
+                if (departmentStaff.Any())
+                {
+                    return departmentStaff
+                        .OrderBy(u => workloads.GetValueOrDefault(u.Id, 0))
+                        .ThenBy(u => u.Id)
+                        .First();
+                }
+            }
 
             if (categoryId.HasValue && categoryId.Value > 0)
             {

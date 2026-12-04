@@ -49,11 +49,18 @@ namespace IT_Helpdesk_Platform.Controllers
         [Authorize(Roles = "Admin, Agent")]
         public async Task<IActionResult> AgentDashboard()
         {
+            bool isAdmin = User.IsInRole("Admin");
             var ticketsList = await _ticketService.GetAllTicketsAsync();
             var currentUser = await _userManager.GetUserAsync(User);
             if (currentUser != null)
             {
                 ViewBag.MyWorkloadScore = await _ticketService.CalculateAgentWorkloadScoreAsync(currentUser.Id);
+                if (!isAdmin)
+                {
+                    ticketsList = ticketsList
+                        .Where(t => t.AssignedAgentId == currentUser.Id)
+                        .ToList();
+                }
             }
             return View(ticketsList);
         }

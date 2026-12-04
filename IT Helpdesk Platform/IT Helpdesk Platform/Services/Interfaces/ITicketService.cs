@@ -6,7 +6,7 @@ namespace IT_Helpdesk_Platform.Services.Interfaces
     {
         Task<IEnumerable<Ticket>> GetAllTicketsAsync();
         Task<Ticket?> GetTicketDetailsAsync(int id);
-        Task CreateTicketAsync(Ticket ticket, bool isUserSubmission = false);
+        Task CreateTicketAsync(Ticket ticket, bool isUserSubmission = false, int? targetDepartmentId = null);
         Task UpdateTicketAsync(Ticket ticket);
         Task DeleteTicketAsync(int id);
         bool TicketExists(int id);
@@ -18,7 +18,7 @@ namespace IT_Helpdesk_Platform.Services.Interfaces
         Task<IEnumerable<User>> GetAllUsersAsync();
         Task<int> CalculateAgentWorkloadScoreAsync(int agentId);
         Task<Dictionary<int, int>> GetStaffWorkloadScoresAsync();
-        Task<User?> GetLeastLoadedAgentAsync(int? categoryId = null);
+        Task<User?> GetLeastLoadedAgentAsync(int? categoryId = null, int? targetDepartmentId = null);
         DateTime CalculateDueDate(string? priority, DateTime createdAt);
         void ApplyStatusTransition(Ticket ticket, string newStatus, string? previousStatus = null, DateTime? previousResolvedAt = null, DateTime? previousClosedAt = null);
     }

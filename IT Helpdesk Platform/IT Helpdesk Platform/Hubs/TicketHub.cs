@@ -21,6 +21,7 @@ namespace IT_Helpdesk_Platform.Hubs
         public static string PublicGroupName(int ticketId) => $"ticket-{ticketId}-public";
         public static string StaffGroupName(int ticketId) => $"ticket-{ticketId}-staff";
         public static string UserGroupName(int userId) => $"user-{userId}";
+        public const string AdminAlertsGroup = "admin-alerts";
         public const string StaffAlertsGroup = "staff-alerts";
 
         public override async Task OnConnectedAsync()
@@ -28,6 +29,11 @@ namespace IT_Helpdesk_Platform.Hubs
             if (int.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out int userId))
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, UserGroupName(userId));
+            }
+
+            if (Context.User?.IsInRole("Admin") == true)
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, AdminAlertsGroup);
             }
 
             if (Context.User?.IsInRole("Admin") == true || Context.User?.IsInRole("Agent") == true)
