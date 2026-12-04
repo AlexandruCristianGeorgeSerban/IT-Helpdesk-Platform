@@ -91,8 +91,13 @@ app.UseAuthorization();
 app.UseStaticFiles();
 
 app.MapControllerRoute(
+    name: "root",
+    pattern: "",
+    defaults: new { controller = "Home", action = "GuestDashboard" });
+
+app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Home}/{action=GuestDashboard}/{id?}");
+    pattern: "{controller=Home}/{action=Index}/{id?}");
 app.MapHub<TicketHub>("/ticketHub");
 
 // --- 6. DATABASE MIGRATION & SEEDING ---
@@ -124,3 +129,5 @@ using (var scope = app.Services.CreateScope())
 // -----------------------------
 
 app.Run();
+
+public partial class Program { }
