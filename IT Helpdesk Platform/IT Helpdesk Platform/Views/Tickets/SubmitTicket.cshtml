@@ -20,7 +20,7 @@
                     </div>
 
                     <div class="row mb-3">
-                        <div class="col-md-6 mb-3 mb-md-0">
+                        <div class="col-md-4 mb-3 mb-md-0">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <label asp-for="CategoryId" class="form-label fw-bold mb-0">Category</label>
                                 <span id="aiCategoryBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill d-none small">
@@ -32,7 +32,19 @@
                             </select>
                             <span asp-validation-for="CategoryId" class="text-danger small"></span>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4 mb-3 mb-md-0">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label asp-for="DepartmentId" class="form-label fw-bold mb-0">Department</label>
+                                <span id="aiDepartmentBadge" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill d-none small">
+                                    <i class="bi bi-robot me-1"></i>AI Suggested
+                                </span>
+                            </div>
+                            <select asp-for="DepartmentId" class="form-select" asp-items="ViewBag.SupportDepartmentList">
+                                <option value="">Auto (based on category)</option>
+                            </select>
+                            <span asp-validation-for="DepartmentId" class="text-danger small"></span>
+                        </div>
+                        <div class="col-md-4">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <label asp-for="Priority" class="form-label fw-bold mb-0">Priority Level</label>
                                 <span id="aiPriorityBadge" class="badge bg-info-subtle text-info border border-info-subtle rounded-pill d-none small">
@@ -206,9 +218,12 @@
             modal.show();
         }
 
+        const categoryToDeptMap = @Html.Raw(ViewBag.CategoryDepartmentMapJson ?? "{}");
         let userManuallyChangedCategory = false;
+        let userManuallyChangedDepartment = false;
         let userManuallyChangedPriority = false;
         let lastPredictedCategory = '';
+        let lastPredictedDepartment = '';
         let lastPredictedPriority = '';
 
         function updateAiBadges() {
@@ -219,11 +234,26 @@
                 $('#aiCategoryBadge').addClass('d-none');
             }
 
+            const selectedDeptText = $('#DepartmentId option:selected').text().trim().toLowerCase();
+            if (lastPredictedDepartment && selectedDeptText === lastPredictedDepartment.trim().toLowerCase()) {
+                $('#aiDepartmentBadge').removeClass('d-none');
+            } else {
+                $('#aiDepartmentBadge').addClass('d-none');
+            }
+
             const selectedPrio = ($('#Priority').val() || '').trim().toLowerCase();
             if (lastPredictedPriority && selectedPrio === lastPredictedPriority.trim().toLowerCase()) {
                 $('#aiPriorityBadge').removeClass('d-none');
             } else {
                 $('#aiPriorityBadge').addClass('d-none');
+            }
+        }
+
+        function syncDepartmentFromCategory() {
+            if (userManuallyChangedDepartment) return;
+            const catId = $('#CategoryId').val();
+            if (catId && categoryToDeptMap[catId]) {
+                $('#DepartmentId').val(String(categoryToDeptMap[catId]));
             }
         }
 
@@ -234,6 +264,7 @@
 
             if (force) {
                 userManuallyChangedCategory = false;
+                userManuallyChangedDepartment = false;
                 userManuallyChangedPriority = false;
             }
 
@@ -248,18 +279,33 @@
                     $btn.prop('disabled', false).html('<i class="bi bi-robot me-1"></i> Auto-Detect with AI (ML.NET)');
                     if (res && res.predictedCategory) {
                         lastPredictedCategory = res.predictedCategory;
-                        lastPredictedPriority = res.predictedPriority;
+                        lastPredictedDepartment = res.predictedDepartment || '';
+                        lastPredictedPriority = res.predictedPriority || '';
 
                         if (force || !userManuallyChangedCategory) {
                             $('#CategoryId option').each(function () {
                                 if ($(this).text().trim().toLowerCase() === res.predictedCategory.trim().toLowerCase()) {
                                     const targetVal = $(this).val();
                                     $('#CategoryId').val(targetVal);
-                                    // Clear any validation error message
                                     $('span[data-valmsg-for="CategoryId"]').text('');
                                     $('#CategoryId').removeClass('input-validation-error is-invalid');
                                 }
                             });
+                        }
+
+                        if (force || !userManuallyChangedDepartment) {
+                            let matchedDept = false;
+                            if (res.predictedDepartment) {
+                                $('#DepartmentId option').each(function () {
+                                    if ($(this).text().trim().toLowerCase() === res.predictedDepartment.trim().toLowerCase()) {
+                                        $('#DepartmentId').val($(this).val());
+                                        matchedDept = true;
+                                    }
+                                });
+                            }
+                            if (!matchedDept) {
+                                syncDepartmentFromCategory();
+                            }
                         }
 
                         if (force || !userManuallyChangedPriority) {
@@ -302,6 +348,14 @@
             $('#CategoryId').on('change', function (e) {
                 if (e.originalEvent) {
                     userManuallyChangedCategory = true;
+                    syncDepartmentFromCategory();
+                }
+                updateAiBadges();
+            });
+
+            $('#DepartmentId').on('change', function (e) {
+                if (e.originalEvent) {
+                    userManuallyChangedDepartment = true;
                 }
                 updateAiBadges();
             });

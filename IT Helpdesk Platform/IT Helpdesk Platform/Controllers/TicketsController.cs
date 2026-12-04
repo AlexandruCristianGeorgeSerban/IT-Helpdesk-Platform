@@ -1,5 +1,7 @@
+using System.Text.Json;
 using IT_Helpdesk_Platform.Hubs;
 using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Services;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -15,6 +17,7 @@ namespace IT_Helpdesk_Platform.Controllers
     {
         private readonly ITicketService _ticketService;
         private readonly ICategoryService _categoryService;
+        private readonly IDepartmentService _departmentService;
         private readonly UserManager<User> _userManager;
         private readonly IRecommendationService _recommendationService;
         private readonly ITicketPredictionService _predictionService;
@@ -23,6 +26,7 @@ namespace IT_Helpdesk_Platform.Controllers
         public TicketsController(
             ITicketService ticketService,
             ICategoryService categoryService,
+            IDepartmentService departmentService,
             UserManager<User> userManager,
             IRecommendationService recommendationService,
             ITicketPredictionService predictionService,
@@ -30,6 +34,7 @@ namespace IT_Helpdesk_Platform.Controllers
         {
             _ticketService = ticketService;
             _categoryService = categoryService;
+            _departmentService = departmentService;
             _userManager = userManager;
             _recommendationService = recommendationService;
             _predictionService = predictionService;
@@ -171,7 +176,7 @@ namespace IT_Helpdesk_Platform.Controllers
         [HttpGet]
         public async Task<IActionResult> SubmitTicket()
         {
-            await PopulateDropdownsAsync();
+            await PopulateCategoryAndDepartmentAsync();
             return View(new SubmitTicketViewModel());
         }
 
@@ -224,7 +229,7 @@ namespace IT_Helpdesk_Platform.Controllers
                     RequesterId = currentUser?.Id ?? 0
                 };
 
-                await _ticketService.CreateTicketAsync(ticket, isUserSubmission: true);
+                await _ticketService.CreateTicketAsync(ticket, isUserSubmission: true, targetDepartmentId: model.DepartmentId);
 
                 await _ticketService.ProcessAttachmentsAsync(ticket.Id, Request.Form.Files);
 
@@ -233,12 +238,13 @@ namespace IT_Helpdesk_Platform.Controllers
                     $"New Ticket #{ticket.Id}",
                     $"{ticket.Title} ({ticket.Priority} priority)",
                     "info",
-                    notifyStaffAlerts: true,
+                    notifyAdminAndUnassigned: true,
                     excludeUserId: currentUser?.Id);
 
-                return RedirectToAction(nameof(MyTickets));
+                TempData["SuccessMessage"] = $"Ticket #{ticket.Id} submitted and assigned successfully.";
+                return RedirectToAction(nameof(ViewTicket), new { id = ticket.Id });
             }
-            await PopulateDropdownsAsync();
+            await PopulateCategoryAndDepartmentAsync(model.CategoryId, model.DepartmentId);
             return View(model);
         }
 
@@ -257,9 +263,9 @@ namespace IT_Helpdesk_Platform.Controllers
         }
 
         [HttpGet]
-        public async Task<JsonResult> GetLeastLoadedAgent(int? categoryId)
+        public async Task<JsonResult> GetLeastLoadedAgent(int? categoryId, int? departmentId = null)
         {
-            var agent = await _ticketService.GetLeastLoadedAgentAsync(categoryId);
+            var agent = await _ticketService.GetLeastLoadedAgentAsync(categoryId, departmentId);
             if (agent == null) return Json(new { success = false });
 
             int workload = await _ticketService.CalculateAgentWorkloadScoreAsync(agent.Id);
@@ -268,6 +274,8 @@ namespace IT_Helpdesk_Platform.Controllers
                 success = true,
                 agentId = agent.Id,
                 agentName = $"{agent.FirstName} {agent.LastName}",
+                departmentId = agent.DepartmentId,
+                departmentName = agent.Department?.Name ?? "Support",
                 workload = workload
             });
         }
@@ -426,7 +434,7 @@ namespace IT_Helpdesk_Platform.Controllers
                     $"New Reply on #{ticketId}",
                     $"{payload.userName}: {preview}",
                     "primary",
-                    notifyStaffAlerts: false,
+                    notifyAdminAndUnassigned: false,
                     excludeUserId: user.Id);
             }
 
@@ -510,7 +518,7 @@ namespace IT_Helpdesk_Platform.Controllers
                 $"Ticket #{ticket.Id} Reopened",
                 $"Ticket status reverted to {targetStatus}.",
                 "warning",
-                notifyStaffAlerts: true,
+                notifyAdminAndUnassigned: true,
                 excludeUserId: user.Id);
 
             TempData["SuccessMessage"] = $"Ticket reopened ({targetStatus}).";
@@ -574,7 +582,7 @@ namespace IT_Helpdesk_Platform.Controllers
             string title,
             string message,
             string level,
-            bool notifyStaffAlerts = false,
+            bool notifyAdminAndUnassigned = false,
             int? excludeUserId = null)
         {
             var notification = new
@@ -599,11 +607,80 @@ namespace IT_Helpdesk_Platform.Controllers
                     .SendAsync("ReceiveToastNotification", notification);
             }
 
-            if (notifyStaffAlerts)
+            if (notifyAdminAndUnassigned)
             {
-                await _hubContext.Clients.Group(TicketHub.StaffAlertsGroup)
-                    .SendAsync("ReceiveToastNotification", notification);
+                if (ticket.AssignedAgentId.HasValue)
+                {
+                    await _hubContext.Clients.Group(TicketHub.AdminAlertsGroup)
+                        .SendAsync("ReceiveToastNotification", notification);
+                }
+                else
+                {
+                    await _hubContext.Clients.Group(TicketHub.StaffAlertsGroup)
+                        .SendAsync("ReceiveToastNotification", notification);
+                }
             }
+        }
+
+        private async Task<List<Department>> GetSupportDepartmentsAsync()
+        {
+            var allDepts = _departmentService.GetAllDepartments().ToList();
+            var staff = await _ticketService.GetSupportStaffAsync();
+            var staffDeptIds = staff
+                .Where(u => string.Equals(u.Role, "Agent", StringComparison.OrdinalIgnoreCase) && u.DepartmentId > 0)
+                .Select(u => u.DepartmentId)
+                .ToHashSet();
+
+            var supportDepts = allDepts
+                .Where(d => staffDeptIds.Contains(d.Id))
+                .OrderBy(d => d.Name)
+                .ToList();
+
+            return supportDepts.Any() ? supportDepts : allDepts.OrderBy(d => d.Name).ToList();
+        }
+
+        private static (int? DepartmentId, string DepartmentName) ResolveSupportDepartment(Ticket ticket, List<Department> supportDepts)
+        {
+            if (ticket.AssignedAgent?.Department != null)
+            {
+                return (ticket.AssignedAgent.DepartmentId, ticket.AssignedAgent.Department.Name ?? "Support");
+            }
+
+            string resolvedName = DepartmentMappingHelper.ResolveDepartmentName(
+                ticket.Category?.Name,
+                supportDepts.Select(d => d.Name ?? ""));
+            var matchedDept = supportDepts.FirstOrDefault(d =>
+                string.Equals(d.Name, resolvedName, StringComparison.OrdinalIgnoreCase));
+
+            return (matchedDept?.Id, matchedDept?.Name ?? resolvedName);
+        }
+
+        private async Task PopulateCategoryAndDepartmentAsync(int? selectedCategoryId = null, int? selectedDepartmentId = null)
+        {
+            var categories = _categoryService.GetAllCategories().Select(c => new { c.Id, c.Name }).ToList();
+            var supportDepts = await GetSupportDepartmentsAsync();
+
+            ViewData["CategoryList"] = new SelectList(categories, "Id", "Name", selectedCategoryId);
+            ViewBag.SupportDepartmentList = new SelectList(
+                supportDepts.Select(d => new { d.Id, d.Name }),
+                "Id",
+                "Name",
+                selectedDepartmentId);
+
+            var supportDeptNames = supportDepts.Select(d => d.Name ?? "").ToList();
+            var categoryToDeptMap = new Dictionary<int, int>();
+            foreach (var cat in categories)
+            {
+                string mappedName = DepartmentMappingHelper.ResolveDepartmentName(cat.Name, supportDeptNames);
+                var matchedDept = supportDepts.FirstOrDefault(d =>
+                    string.Equals(d.Name, mappedName, StringComparison.OrdinalIgnoreCase));
+                if (matchedDept != null)
+                {
+                    categoryToDeptMap[cat.Id] = matchedDept.Id;
+                }
+            }
+
+            ViewBag.CategoryDepartmentMapJson = JsonSerializer.Serialize(categoryToDeptMap);
         }
 
         private static void ClearTicketNavigationProperties(Ticket ticket)
@@ -629,11 +706,24 @@ namespace IT_Helpdesk_Platform.Controllers
             var supportStaff = await _ticketService.GetSupportStaffAsync();
             var allUsers = await _ticketService.GetAllUsersAsync();
 
-            ViewData["AgentList"] = new SelectList(supportStaff.Select(u => new { u.Id, u.Email }), "Id", "Email", ticket?.AssignedAgentId);
+            ViewData["AgentList"] = new SelectList(
+                supportStaff
+                    .OrderBy(u => string.Equals(u.Role, "Admin", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                    .ThenBy(u => u.Department?.Name ?? "Support")
+                    .ThenBy(u => u.FirstName)
+                    .Select(u => new
+                    {
+                        u.Id,
+                        Group = $"{(string.Equals(u.Role, "Admin", StringComparison.OrdinalIgnoreCase) ? "System Administrators" : "Support Agents")} — {u.Department?.Name ?? "Support"}",
+                        Label = $"{u.FirstName} {u.LastName} ({u.Email})"
+                    }),
+                "Id",
+                "Label",
+                ticket?.AssignedAgentId,
+                "Group");
             ViewData["RequesterList"] = new SelectList(allUsers.Select(u => new { u.Id, u.Email }), "Id", "Email", ticket?.RequesterId);
 
-            var categories = _categoryService.GetAllCategories().Select(c => new { c.Id, c.Name }).ToList();
-            ViewData["CategoryList"] = new SelectList(categories, "Id", "Name", ticket?.CategoryId);
+            await PopulateCategoryAndDepartmentAsync(ticket?.CategoryId, ticket?.AssignedAgent?.DepartmentId);
         }
 
         private void SetViewDataFilters(string? search, string? status, string? priority)

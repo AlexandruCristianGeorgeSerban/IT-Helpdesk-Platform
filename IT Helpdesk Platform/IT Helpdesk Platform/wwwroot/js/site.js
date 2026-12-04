@@ -1,4 +1,4 @@
-﻿/* IT Helpdesk Platform */
+/* IT Helpdesk Platform */
 
 // 1. Password Visibility Toggle
 // Allows users to reveal or hide their password in input fields
@@ -190,10 +190,21 @@ function verifyAccountSimulated(email, redirectUrl, $btn, $errorDiv) {
 // 6. Real-Time SignalR Connection & Live Toast Notifications
 window.helpdeskHubConnection = null;
 window.helpdeskHubStartPromise = null;
+window.currentTicketRoomId = null;
+window.ticketViewCallbacks = null;
+window._recentToastKeys = new Map();
 
 window.showLiveToast = function (title, message, level, ticketId) {
+    const dedupKey = `${ticketId || ''}|${title || ''}|${message || ''}`;
+    const nowMs = Date.now();
+    const lastShown = window._recentToastKeys.get(dedupKey);
+    if (lastShown && (nowMs - lastShown) < 2500) {
+        return false;
+    }
+    window._recentToastKeys.set(dedupKey, nowMs);
+
     const container = document.getElementById('liveToastContainer');
-    if (!container || typeof bootstrap === 'undefined') return;
+    if (!container || typeof bootstrap === 'undefined') return true;
 
     const headerColor = level === 'danger' ? 'bg-danger text-white'
         : (level === 'warning' ? 'bg-warning text-dark'
@@ -243,17 +254,33 @@ window.showLiveToast = function (title, message, level, ticketId) {
     const toast = new bootstrap.Toast(toastEl, { delay: 6000 });
     toastEl.addEventListener('hidden.bs.toast', function () { toastEl.remove(); });
     toast.show();
+    return true;
 };
 
 window.joinTicketHubGroup = function (ticketId) {
-    if (!window.helpdeskHubStartPromise || !window.helpdeskHubConnection) return;
-    window.helpdeskHubStartPromise.then(function () {
-        if (window.helpdeskHubConnection.state === signalR.HubConnectionState.Connected) {
-            window.helpdeskHubConnection.invoke('JoinTicketGroup', ticketId).catch(function (err) {
+    if (!ticketId) return;
+    window.currentTicketRoomId = ticketId;
+    const conn = window.helpdeskHubConnection;
+    if (!conn || typeof signalR === 'undefined') return;
+
+    if (conn.state === signalR.HubConnectionState.Connected) {
+        conn.invoke('JoinTicketGroup', ticketId)
+            .then(function () {
+                if (window.ticketViewCallbacks && typeof window.ticketViewCallbacks.onSynced === 'function') {
+                    window.ticketViewCallbacks.onSynced();
+                }
+            })
+            .catch(function (err) {
                 console.warn('JoinTicketGroup failed:', err);
             });
-        }
-    });
+    }
+};
+
+window.registerTicketViewCallbacks = function (callbacks) {
+    window.ticketViewCallbacks = callbacks;
+    if (callbacks && callbacks.ticketId) {
+        window.joinTicketHubGroup(callbacks.ticketId);
+    }
 };
 
 document.addEventListener('DOMContentLoaded', function () {
@@ -262,25 +289,54 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const conn = new signalR.HubConnectionBuilder()
         .withUrl('/ticketHub')
-        .withAutomaticReconnect()
+        .withAutomaticReconnect([0, 1000, 3000, 5000, 10000])
         .build();
 
     conn.on('ReceiveToastNotification', function (n) {
         if (!n) return;
-        window.showLiveToast(n.title, n.message, n.level, n.ticketId);
-        if (typeof window.onLiveAgentNotification === 'function') {
+        const shown = window.showLiveToast(n.title, n.message, n.level, n.ticketId);
+        if (shown && typeof window.onLiveAgentNotification === 'function') {
             window.onLiveAgentNotification(n);
         }
     });
 
+    conn.on('ReceiveComment', function (res) {
+        if (window.ticketViewCallbacks && typeof window.ticketViewCallbacks.onComment === 'function') {
+            window.ticketViewCallbacks.onComment(res);
+        }
+    });
+
+    conn.on('ReceiveTicketUpdate', function (upd) {
+        if (window.ticketViewCallbacks && typeof window.ticketViewCallbacks.onUpdate === 'function') {
+            window.ticketViewCallbacks.onUpdate(upd);
+        }
+    });
+
+    function startHubWithRetry() {
+        window.helpdeskHubStartPromise = conn.start()
+            .then(function () {
+                if (typeof window.currentTicketRoomId === 'number' && window.currentTicketRoomId > 0) {
+                    window.joinTicketHubGroup(window.currentTicketRoomId);
+                }
+            })
+            .catch(function (err) {
+                console.warn('SignalR connection error, retrying:', err);
+                setTimeout(startHubWithRetry, 2000);
+            });
+    }
+
     conn.onreconnected(function () {
         if (typeof window.currentTicketRoomId === 'number' && window.currentTicketRoomId > 0) {
-            conn.invoke('JoinTicketGroup', window.currentTicketRoomId).catch(function () { });
+            window.joinTicketHubGroup(window.currentTicketRoomId);
+        }
+    });
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && window.ticketViewCallbacks && typeof window.ticketViewCallbacks.onSynced === 'function') {
+            window.ticketViewCallbacks.onSynced();
         }
     });
 
     window.helpdeskHubConnection = conn;
-    window.helpdeskHubStartPromise = conn.start().catch(function (err) {
-        console.warn('SignalR connection error:', err);
-    });
+    startHubWithRetry();
 });

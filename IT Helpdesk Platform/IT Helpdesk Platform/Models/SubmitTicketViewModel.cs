@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace IT_Helpdesk_Platform.Models
 {
@@ -10,6 +10,8 @@ namespace IT_Helpdesk_Platform.Models
 
         [Required(ErrorMessage = "Please select a category.")]
         public int CategoryId { get; set; }
+
+        public int? DepartmentId { get; set; }
 
         [Required]
         public string Priority { get; set; } = "Medium";
