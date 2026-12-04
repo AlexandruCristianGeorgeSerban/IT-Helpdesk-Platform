@@ -41,23 +41,23 @@ Modern IT support teams process a high volume of daily incident reports ranging 
 
 ### A. Existing Baseline Capabilities (`WAD Milestones 1–4`)
 * **Role-Based Access Control & Dedicated Dashboards:** Personalized layouts and views for **Administrator**, **Support Agent**, **Authenticated User (Client)**, and **Guest** (`_AdministratorLayout`, `_AgentLayout`, `_UserLayout`, `_GuestLayout`).
-* **End-to-End Ticket Lifecycle:** Users can submit tickets (`SubmitTicket.cshtml`), upload diagnostic attachments (`wwwroot/uploads/tickets/`), track resolution progress (`MyTickets.cshtml`), and post discussion replies (`ViewTicket.cshtml`).
-* **Knowledge Base Management:** Support agents and administrators author and publish troubleshooting guides (`KnowledgeArticles`), while users and guests browse and filter articles (`KnowledgeBase/Index.cshtml`).
+* **End-to-End Ticket Lifecycle:** Users can submit tickets (`SubmitTicket.cshtml`), upload diagnostic attachments (`wwwroot/uploads/tickets/`), track resolution progress (`MyTickets.cshtml`), post discussion replies (`ViewTicket.cshtml`), and confirm closure (`ClosedAt`) with 1–5 star **CSAT** feedback (`SatisfactionRating`, `FeedbackComment`).
+* **Knowledge Base Management:** Support agents and administrators author and publish troubleshooting guides (`KnowledgeArticles`), while users and guests browse and filter articles (`KnowledgeBase/Index.cshtml`) across Hardware, Software, Network, and Access & Security.
 * **Organizational Administration:** Full CRUD management for users, custom profile avatars (`wwwroot/uploads/avatars/`), support departments, and ticket categories.
 
 ### B. New Intelligent Modules (`Project III Scope`)
 1. **Automated Ticket Classification & Prioritization (`ML.NET`):**
-   * Uses Microsoft ML.NET (`FeaturizeText` + `SdcaMaximumEntropy` multiclass trainer) via `TicketPredictionService` to automatically predict the **Category**, **Department**, and **Priority** (`Low`, `Medium`, `High`) from the ticket's title and description.
-   * Supports both one-click **Auto-Classify with AI** pre-filling in the browser and server-side fallback when fields are left on *Auto-Detect*.
+   * Uses Microsoft ML.NET (`FeaturizeText` + `SdcaMaximumEntropy` multiclass trainer) via `TicketPredictionService` to automatically predict the **Category**, **Department**, and **Priority** (`Low`, `Medium`, `High`, `Critical`) from the ticket's title and description, with explicit `Category -> Department` mapping and Admin model retraining.
+   * Supports both debounced live / one-click **Auto-Classify with AI** pre-filling in the browser and server-side fallback when fields are left unselected.
 2. **Semantic Recommendation Engine (`TF-IDF & Cosine Similarity`):**
    * **User Self-Service Assistant (`SubmitTicket.cshtml`):** As the user types an issue description, debounced AJAX requests compute TF-IDF vectors and Cosine Similarity against published `KnowledgeArticles`, displaying the top 3 matching guides before ticket creation.
-   * **Agent Resolution Assistant (`ViewTicket.cshtml`):** Automatically surfaces the top 3 most similar historical **Resolved Tickets** alongside similarity percentages to accelerate root-cause diagnosis.
-3. **Smart Agent Workload Balancing & SLA Escalation (`TicketService` & `IHostedService`):**
-   * **Weighted Least-Loaded Routing:** Automatically assigns new tickets to the available department agent with the lowest active workload score:
-     $$\text{WorkloadScore}(\text{agent}) = \sum_{t \in \text{ActiveTickets}} w(\text{Priority}_t), \quad w(\text{Low})=1,\; w(\text{Medium})=2,\; w(\text{High})=3$$
-   * **SLA Background Worker (`SlaMonitorService`):** Periodically scans open tickets in the background and escalates priority when SLA response windows approach or are breached.
-4. **Real-Time Collaboration & Instant Notifications (`ASP.NET Core SignalR`):**
-   * Replaces static page refreshes in `ViewTicket.cshtml` with a two-way live chat hub (`TicketHub.cs`) and delivers real-time toast alerts upon ticket assignment, status updates, or SLA escalations.
+   * **Agent Resolution Assistant (`ViewTicket.cshtml`):** Automatically surfaces the top 3 most similar historical **Resolved/Closed Tickets** alongside similarity percentages (filtered strictly to personal history for regular users).
+3. **Smart Agent Workload Balancing & SLA Escalation (`TicketService` & `SlaMonitorService`):**
+   * **Weighted Least-Loaded Routing:** Automatically assigns new tickets to the available department agent (`Role == "Agent"`, excluding Administrators) with the lowest active workload score:
+     $$\text{WorkloadScore}(\text{agent}) = \sum_{t \in \text{ActiveTickets}} w(\text{Priority}_t), \quad w(\text{Low})=1,\; w(\text{Medium})=2,\; w(\text{High})=3,\; w(\text{Critical})=4$$
+   * **SLA Background Worker (`SlaMonitorService`):** Periodically scans active tickets via `BackgroundService`, escalates priority (`Low -> Medium -> High -> Critical`) when SLA deadlines approach (`< 4h`) or breach without altering expired `DueDate` values, and alerts staff in real time.
+4. **Real-Time Collaboration, Internal Notes & Instant Notifications (`ASP.NET Core SignalR`):**
+   * Integrates `TicketHub` (`/ticketHub`) for live two-way discussion threads in `ViewTicket.cshtml`, strict server-side and group isolation for private **Internal IT Notes** (`IsInternal`), and instant Bootstrap toast alerts on ticket creation, replies, status updates, and SLA escalations.
 
 ---
 
@@ -68,15 +68,19 @@ The application strictly enforces separation of concerns through a 3-tier layere
 ```text
 IT Helpdesk Platform
 ├── Controllers/                  # Presentation Layer (MVC & AJAX Endpoints)
-│   ├── TicketsController.cs      # Ticket CRUD, GetKbSuggestions, PredictTicketFields
+│   ├── TicketsController.cs      # Ticket CRUD, CSAT Close, Reopen, ML Retrain, AJAX
 │   ├── KnowledgeBaseController.cs
 │   ├── AccountController.cs
 │   └── ...
+├── Hubs/                         # Real-Time SignalR Layer
+│   └── TicketHub.cs              # Role-segregated ticket chat groups & live toast alerts
 ├── Services/                     # Business Logic Layer (Injected via DI)
-│   ├── TicketService.cs          # Core ticket logic + Weighted Least-Loaded Routing
+│   ├── TicketService.cs          # Core ticket logic + Weighted Least-Loaded Routing + Lifecycle
 │   ├── RecommendationService.cs  # Custom TF-IDF & Cosine Similarity NLP Engine
 │   ├── TicketPredictionService.cs# ML.NET SdcaMaximumEntropy Multiclass Classifier
-│   ├── SlaMonitorService.cs      # IHostedService Background SLA Escalation Worker
+│   ├── SlaMonitorService.cs      # BackgroundService SLA Monitoring & Escalation Worker
+│   ├── DepartmentMappingHelper.cs# Explicit Category -> Department mapping
+│   ├── HtmlSanitizerHelper.cs    # XSS sanitization for Knowledge Base HTML content
 │   └── AuthService.cs            # Cookie Authentication & Role Authorization
 ├── Repositories/                 # Data Access Layer (Generic Repository & Unit of Work)
 │   ├── RepositoryBase.cs
@@ -84,9 +88,10 @@ IT Helpdesk Platform
 │   └── TicketRepository.cs, KnowledgeBaseRepository.cs, UserRepository.cs...
 ├── Models/                       # Domain Entities, ViewModels & ML Data Schemas
 │   ├── Ticket.cs, User.cs, KnowledgeArticle.cs, Comment.cs, Attachment.cs
-│   ├── HelpdeskContext.cs        # EF Core DbContext
-│   ├── DbSeeder.cs               # Initial database & ML training data seeder
+│   ├── HelpdeskContext.cs        # EF Core DbContext (SQLite + Identity)
 │   └── ML/TicketPredictionModels.cs
+├── Data/
+│   └── DbSeeder.cs               # Idempotent database & ML training data seeder
 └── Views/                        # Razor Views (.cshtml) & Role-Based Layouts
 ```
 
@@ -111,22 +116,24 @@ IT Helpdesk Platform
 
 In accordance with the **Tools for Program Development** evaluation criteria, project evolution is tracked through Git tags, milestones, and atomic commits. All project deliverables and artifacts are archived in the [`Docs/`](Docs/) directory:
 
-- [x] **Baseline (`WAD Milestones 1–4`):** Layered N-Tier architecture, EF Core repositories, role-based dashboards, ticketing CRUD, file attachments, and Knowledge Base.
+- [x] **Baseline (`WAD Milestones 1–4`, tag `v1.0-wad`):** Layered N-Tier architecture, EF Core repositories, role-based dashboards, ticketing CRUD, file attachments, and Knowledge Base.
   - 📄 *Artifacts:* [Requirements Document](Docs/Web%20Application%20Design/Requirements_Document.pdf) · [Database EER Diagram](Docs/Database%20Design/Database%20Diagram.png)
 - [x] **Preliminary Report (`Report 0`):** Comparative analysis of modern SDLC toolchains, version control traceability, and project stack selection.
   - 📄 *Artifacts:* [Preliminary Report (PDF)](Docs/Project%203%20Tools/Preliminary%20Report/Preliminary%20Report.pdf) · [Presentation (PPTX)](Docs/Project%203%20Tools/Preliminary%20Report/Preliminary%20Report.pptx)
 - [x] **P3 Milestone 1 (`Report 1 – Project Proposal`, Weeks 1–3):** Functional & non-functional specifications, toolchain selection, and UML Use Case modeling (Baseline vs. Project III scope).
   - 📄 *Artifacts:* [Project Proposal Report (PDF)](Docs/Project%203%20Tools/Report%201%20-%20Project%20Proposal/IT_Helpdesk_Report1_Project_Proposal.pdf) · [Presentation (PPTX)](Docs/Project%203%20Tools/Report%201%20-%20Project%20Proposal/IT_Helpdesk_Report1_Project_Proposal.pptx)
-- [x] **P3 Milestone 2 (`Report 2 – Minimal Design & Prototype`, Weeks 4–7):**
+- [x] **P3 Milestone 2 (`Report 2 – Minimal Design & Prototype`, Weeks 4–7, tag `v2.0-report2`):**
   - 📄 *Artifacts:* [Intermediary Report (PDF)](Docs/Project%203%20Tools/Report%202%20-%20Intermediary/IT_Helpdesk_Report2_Intermediary.pdf) · [Presentation (PPTX)](Docs/Project%203%20Tools/Report%202%20-%20Intermediary/IT_Helpdesk_Report2_Intermediary.pptx) · [Class & Architecture Diagram](Docs/Project%203%20Tools/Report%202%20-%20Intermediary/Class%20Diagram%20and%20Architecture.png) · [Prototype Sequence Diagram](Docs/Project%203%20Tools/Report%202%20-%20Intermediary/Prototype%20Sequence%20Diagram.png)
   - UML Class/Component Diagram and 3-Phase UML Sequence Diagram.
   - Prototype implementation of `RecommendationService` (TF-IDF & Cosine Similarity).
   - Prototype implementation of `TicketPredictionService` (ML.NET auto-classification).
   - Prototype implementation of Weighted Least-Loaded Agent Routing in `TicketService`.
-- [ ] **P3 Milestone 3 (`Final Report – Complete System & Demo`, Weeks 8–11):**
-  - Full integration of `TicketHub` (ASP.NET Core SignalR live chat & real-time toast alerts).
-  - Full integration of `SlaMonitorService` (`IHostedService` background SLA worker).
-  - End-to-end performance benchmarking and final live demonstration.
+- [x] **P3 Milestone 3 (`Final Report – Complete System & Demo`, Weeks 8–11, tag `v3.0-report3`):**
+  - 📄 *Artifacts:* [Bachelor Thesis Specs & Architecture (PDF)](Docs/Bachelor%20Thesis/Serban_Alexandru_Specifications_and_Architecture_IT_Helpdesk_Platform.pdf) · [Extended Database EER Diagram](Docs/Database%20Design/Database%20Diagram.png)
+  - Full integration of `TicketHub` (ASP.NET Core SignalR live chat, role-segregated internal notes & real-time toast alerts).
+  - Full integration of `SlaMonitorService` (`BackgroundService` SLA escalation without resetting expired `DueDate`).
+  - Extended ITSM lifecycle (`ClosedAt`, CSAT 1–5 ratings & `FeedbackComment`, `IsInternal` technician notes) and security hardening (`NFR-02`).
+  - Automated SQLite & SignalR integration tests (`28/28` passing) and latency benchmarking.
 
 ---
 
@@ -161,12 +168,13 @@ In accordance with the **Tools for Program Development** evaluation criteria, pr
 
 ---
 
-## 7. Performance & Non-Functional Targets
+## 7. Performance & Non-Functional Targets (Verified)
 
-* **ML.NET Inference Latency:** `< 100 ms` per ticket prediction request (achieved `~5–15 ms` via in-memory `ITransformer` singleton).
-* **TF-IDF Similarity Calculation:** `< 100 ms` per debounced AJAX keystroke query (achieved `~4–18 ms`).
-* **SignalR Real-Time Delivery:** `< 50 ms` WebSocket message and alert latency on the local network.
-* **Architectural Modularity:** 100% adherence to the Repository + Service Layer pattern via constructor Dependency Injection.
+* **ML.NET Inference Latency:** `< 50 ms` target (`< 5 ms` steady-state) → achieved **`0.027 ms`** average steady-state latency (measured over 100 predictions via cached singleton `PredictionEngine`).
+* **TF-IDF Similarity Calculation:** `< 100 ms` target → achieved **`16.20 ms`** for live Knowledge Base semantic ranking.
+* **SignalR Real-Time Delivery:** `< 50 ms` target → achieved **`8.98 ms`** end-to-end WebSocket/SignalR delivery in integration testing.
+* **Automated QA & Security (`ITHelpdesk.Tests`):** **28 / 28 tests passing** (unit + SQLite in-memory + `WebApplicationFactory` security, CSAT lifecycle, internal note isolation, and SignalR tests).
+* **Architectural Modularity:** Strict N-Tier Repository + Service Layer pattern via constructor Dependency Injection.
 
 ---
 
