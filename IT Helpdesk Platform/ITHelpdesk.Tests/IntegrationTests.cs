@@ -250,6 +250,22 @@ namespace ITHelpdesk.Tests
             Assert.Null(ticket.ResolvedAt);
             Assert.Null(ticket.ClosedAt);
 
+            // Closing an unresolved ticket directly must NOT stamp ResolvedAt and must show Closed SLA badge instead of Resolved
+            var unresolved = new Ticket
+            {
+                Status = "Open",
+                Priority = "Medium",
+                CreatedAt = DateTime.UtcNow.AddHours(-2),
+                DueDate = DateTime.UtcNow.AddDays(3)
+            };
+            ticketService.ApplyStatusTransition(unresolved, "Closed", "Open", null, null);
+            Assert.Null(unresolved.ResolvedAt);
+            Assert.NotNull(unresolved.ClosedAt);
+            var closedBadge = SlaStatusHelper.GetBadgeInfo(unresolved);
+            Assert.NotNull(closedBadge);
+            Assert.Equal("Closed (Within SLA)", closedBadge!.Text);
+            Assert.DoesNotContain("Resolved", closedBadge.Tooltip, StringComparison.OrdinalIgnoreCase);
+
             var secKbArticles = (await kbService.GetFilteredArticlesAsync(null, "Access & Security")).ToList();
             Assert.Equal(4, secKbArticles.Count);
 
@@ -427,6 +443,264 @@ namespace ITHelpdesk.Tests
                 // Ensure internal note never leaked before the public update
                 Assert.NotEqual("Secret internal agent escalation note", deliveredText);
                 Assert.False(string.IsNullOrEmpty(agentCookie));
+            }
+            finally
+            {
+                SqliteConnection.ClearAllPools();
+                if (File.Exists(tempDbPath))
+                {
+                    try { File.Delete(tempDbPath); } catch { }
+                }
+            }
+        }
+
+        [Fact]
+        public async Task Refinements_DepartmentsLiveStateCsatAndScopedAgentAlerts_ShouldWorkEndToEnd()
+        {
+            var tempDbPath = Path.Combine(Path.GetTempPath(), $"helpdesk_refinements_{Guid.NewGuid():N}.db");
+            try
+            {
+                await using var factory = new TestHelpdeskWebAppFactory(tempDbPath);
+
+                // 1. AgentDashboard must filter tickets strictly to the logged-in Agent and hide "Live SignalR" label
+                var vladClient = await CreateAuthenticatedClientAsync(factory, "vlad.agent@helpdesk.com", "Agent123!");
+                var vladDashResp = await vladClient.GetAsync("/Home/AgentDashboard");
+                vladDashResp.EnsureSuccessStatusCode();
+                var vladDashHtml = await vladDashResp.Content.ReadAsStringAsync();
+                Assert.DoesNotContain("Live SignalR", vladDashHtml);
+                Assert.DoesNotContain("#1 - Laptop screen flickering", vladDashHtml);
+
+                // 2. Scoped SignalR notifications: submitting a System Administration ticket alerts Vlad & Admin, NOT Elena (Hardware)
+                var vladCookie = await GetAuthCookieAsync(factory, "vlad.agent@helpdesk.com", "Agent123!");
+                var elenaCookie = await GetAuthCookieAsync(factory, "elena.agent@helpdesk.com", "Agent123!");
+
+                var vladToastTcs = new TaskCompletionSource<string>();
+                var elenaToastTcs = new TaskCompletionSource<string>();
+
+                await using var vladHub = new HubConnectionBuilder()
+                    .WithUrl("http://localhost/ticketHub", opts =>
+                    {
+                        opts.Transports = HttpTransportType.LongPolling;
+                        opts.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
+                        opts.Headers["Cookie"] = vladCookie;
+                    })
+                    .Build();
+                vladHub.On<System.Text.Json.JsonElement>("ReceiveToastNotification", p =>
+                {
+                    vladToastTcs.TrySetResult(p.GetProperty("title").GetString() ?? "");
+                });
+                await vladHub.StartAsync();
+
+                await using var elenaHub = new HubConnectionBuilder()
+                    .WithUrl("http://localhost/ticketHub", opts =>
+                    {
+                        opts.Transports = HttpTransportType.LongPolling;
+                        opts.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
+                        opts.Headers["Cookie"] = elenaCookie;
+                    })
+                    .Build();
+                elenaHub.On<System.Text.Json.JsonElement>("ReceiveToastNotification", p =>
+                {
+                    elenaToastTcs.TrySetResult(p.GetProperty("title").GetString() ?? "");
+                });
+                await elenaHub.StartAsync();
+
+                // 3. SubmitTicket as Employee with explicit DepartmentId -> redirects directly to ViewTicket/{id}
+                int secCategoryId;
+                int sysAdminDeptId;
+                using (var scope = factory.Services.CreateScope())
+                {
+                    var ctx = scope.ServiceProvider.GetRequiredService<HelpdeskContext>();
+                    secCategoryId = await ctx.Categories.Where(c => c.Name == "Access & Security").Select(c => c.Id).FirstAsync();
+                    sysAdminDeptId = await ctx.Departments.Where(d => d.Name == "System Administration").Select(d => d.Id).FirstAsync();
+                }
+
+                var userNoRedirect = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+                var userCookie = await GetAuthCookieAsync(factory, "user@helpdesk.com", "User123!");
+                var submitGetReq = new HttpRequestMessage(HttpMethod.Get, "/Tickets/SubmitTicket");
+                submitGetReq.Headers.Add("Cookie", userCookie);
+                var submitGetResp = await userNoRedirect.SendAsync(submitGetReq);
+                submitGetResp.EnsureSuccessStatusCode();
+                var submitHtml = await submitGetResp.Content.ReadAsStringAsync();
+                Assert.Contains("name=\"DepartmentId\"", submitHtml);
+                var submitToken = ExtractAntiForgeryToken(submitHtml);
+                var submitCookies = submitGetResp.Headers.TryGetValues("Set-Cookie", out var sc)
+                    ? string.Join("; ", new[] { userCookie }.Concat(sc.Select(c => c.Split(';')[0])))
+                    : userCookie;
+
+                using var submitPost = new HttpRequestMessage(HttpMethod.Post, "/Tickets/SubmitTicket")
+                {
+                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["Title"] = "MFA Token Blocked",
+                        ["CategoryId"] = secCategoryId.ToString(),
+                        ["DepartmentId"] = sysAdminDeptId.ToString(),
+                        ["Priority"] = "High",
+                        ["Description"] = "Authenticator app shows invalid security token error.",
+                        ["__RequestVerificationToken"] = submitToken
+                    })
+                };
+                submitPost.Headers.Add("Cookie", submitCookies);
+
+                var submitResp = await userNoRedirect.SendAsync(submitPost);
+                Assert.Equal(HttpStatusCode.Redirect, submitResp.StatusCode);
+                var redirectLocation = submitResp.Headers.Location?.ToString() ?? "";
+                Assert.Contains("/Tickets/ViewTicket/", redirectLocation);
+
+                var newTicketIdMatch = Regex.Match(redirectLocation, @"/Tickets/ViewTicket/(\d+)");
+                Assert.True(newTicketIdMatch.Success);
+                int createdTicketId = int.Parse(newTicketIdMatch.Groups[1].Value);
+
+                // Vlad (assigned System Administration agent) receives toast; Elena (Hardware) does NOT
+                var vladAlert = await vladToastTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Contains($"#{createdTicketId}", vladAlert);
+                await Task.Delay(350);
+                Assert.False(elenaToastTcs.Task.IsCompleted, "Unrelated Hardware agent must not receive System Administration ticket alert.");
+
+                // 4. ViewTicket displays hierarchical Role (green Support Agents) -> Department -> Agent/Admin dropdown + Agent Actions Category/Department
+                var agentTicketHtml = await (await vladClient.GetAsync($"/Tickets/ViewTicket/{createdTicketId}")).Content.ReadAsStringAsync();
+                var decodedAgentHtml = System.Net.WebUtility.HtmlDecode(agentTicketHtml);
+                Assert.Contains("assign-role-agent", agentTicketHtml);
+                Assert.Contains("Support Agents", decodedAgentHtml);
+                Assert.Contains("System Administrators", decodedAgentHtml);
+                Assert.Contains("Vlad Marinescu — System Administration", decodedAgentHtml);
+                Assert.Contains("System Administrator — System Administration", decodedAgentHtml);
+                Assert.Contains("id=\"assignedAgentDropdown\"", agentTicketHtml);
+                Assert.Contains("id=\"agentActionsCategorySelect\"", agentTicketHtml);
+                Assert.Contains("id=\"agentActionsDepartmentSelect\"", agentTicketHtml);
+
+                // Admin viewing someone else's ticket must NOT see CSAT rating card and cannot call CloseWithFeedback
+                var adminClient = await CreateAuthenticatedClientAsync(factory, "admin@helpdesk.com", "Admin123!");
+                var adminTicketHtml = await (await adminClient.GetAsync($"/Tickets/ViewTicket/{createdTicketId}")).Content.ReadAsStringAsync();
+                Assert.DoesNotContain("id=\"csatActionCard\"", adminTicketHtml);
+                var adminToken = ExtractAntiForgeryToken(adminTicketHtml);
+                using var adminCsatReq = new HttpRequestMessage(HttpMethod.Post, "/Tickets/CloseWithFeedback")
+                {
+                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["ticketId"] = createdTicketId.ToString(),
+                        ["satisfactionRating"] = "5",
+                        ["__RequestVerificationToken"] = adminToken
+                    })
+                };
+                var adminCsatResp = await adminClient.SendAsync(adminCsatReq);
+                Assert.Contains("AdministratorDashboard", adminCsatResp.RequestMessage?.RequestUri?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+                var stillOpenLiveJson = await (await adminClient.GetAsync($"/Tickets/GetTicketLiveState/{createdTicketId}")).Content.ReadAsStringAsync();
+                Assert.Contains("\"status\":\"Open\"", stillOpenLiveJson);
+                Assert.Contains("\"satisfactionRating\":null", stillOpenLiveJson);
+
+                // 5. User can close an Open ticket directly using Skip rating + optional comment (no redundant second Close button),
+                // and can also explicitly mark the issue as Resolved when closing
+                var userClient = await CreateAuthenticatedClientAsync(factory, "user@helpdesk.com", "User123!");
+                var ticketAsUserResp = await userClient.GetAsync($"/Tickets/ViewTicket/{createdTicketId}");
+                var ticketAsUserHtml = await ticketAsUserResp.Content.ReadAsStringAsync();
+                Assert.Contains("-- Optional: Skip rating --", ticketAsUserHtml);
+                Assert.Contains("id=\"markAsResolvedCheck\"", ticketAsUserHtml);
+                Assert.DoesNotContain("btnCloseWithoutFeedback", ticketAsUserHtml);
+
+                var closeToken = ExtractAntiForgeryToken(ticketAsUserHtml);
+                using var closeReq = new HttpRequestMessage(HttpMethod.Post, "/Tickets/CloseWithFeedback")
+                {
+                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["ticketId"] = createdTicketId.ToString(),
+                        ["satisfactionRating"] = "",
+                        ["feedbackComment"] = "",
+                        ["__RequestVerificationToken"] = closeToken
+                    })
+                };
+                closeReq.Headers.Add("X-Requested-With", "XMLHttpRequest");
+                var closeResp = await userClient.SendAsync(closeReq);
+                closeResp.EnsureSuccessStatusCode();
+                var closeJson = await closeResp.Content.ReadAsStringAsync();
+                Assert.Contains("\"success\":true", closeJson);
+                Assert.Contains("\"status\":\"Closed\"", closeJson);
+
+                var closedLiveResp = await userClient.GetAsync($"/Tickets/GetTicketLiveState/{createdTicketId}");
+                closedLiveResp.EnsureSuccessStatusCode();
+                var closedLiveJson = await closedLiveResp.Content.ReadAsStringAsync();
+                Assert.Contains("\"status\":\"Closed\"", closedLiveJson);
+                Assert.Contains("\"resolvedAtText\":null", closedLiveJson);
+                Assert.Contains("Closed (Within SLA)", closedLiveJson);
+                Assert.DoesNotContain("SLA Met", closedLiveJson);
+
+                // 6. Verify AJAX ReopenTicket + UpdateTicketStatus (changing Category & Support Department) + GetTicketLiveState without page reload
+                using var reopenReq = new HttpRequestMessage(HttpMethod.Post, "/Tickets/ReopenTicket")
+                {
+                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["ticketId"] = createdTicketId.ToString(),
+                        ["__RequestVerificationToken"] = closeToken
+                    })
+                };
+                reopenReq.Headers.Add("X-Requested-With", "XMLHttpRequest");
+                var reopenResp = await userClient.SendAsync(reopenReq);
+                reopenResp.EnsureSuccessStatusCode();
+                var reopenJson = await reopenResp.Content.ReadAsStringAsync();
+                Assert.Contains("\"success\":true", reopenJson);
+                Assert.Contains("\"status\":\"In Progress\"", reopenJson);
+
+                int netCategoryId;
+                int netDeptId;
+                using (var scope = factory.Services.CreateScope())
+                {
+                    var ctx = scope.ServiceProvider.GetRequiredService<HelpdeskContext>();
+                    netCategoryId = await ctx.Categories.Where(c => c.Name == "Network").Select(c => c.Id).FirstAsync();
+                    netDeptId = await ctx.Departments.Where(d => d.Name == "Network Support").Select(d => d.Id).FirstAsync();
+                }
+
+                var agentUpdateToken = ExtractAntiForgeryToken(agentTicketHtml);
+                using var updateReq = new HttpRequestMessage(HttpMethod.Post, "/Tickets/UpdateTicketStatus")
+                {
+                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["TicketId"] = createdTicketId.ToString(),
+                        ["CategoryId"] = netCategoryId.ToString(),
+                        ["DepartmentId"] = netDeptId.ToString(),
+                        ["Status"] = "In Progress",
+                        ["Priority"] = "Critical",
+                        ["AssignedAgentId"] = "",
+                        ["__RequestVerificationToken"] = agentUpdateToken
+                    })
+                };
+                updateReq.Headers.Add("X-Requested-With", "XMLHttpRequest");
+                var updateResp = await vladClient.SendAsync(updateReq);
+                updateResp.EnsureSuccessStatusCode();
+                var updateJson = await updateResp.Content.ReadAsStringAsync();
+                Assert.Contains("\"success\":true", updateJson);
+
+                // Verify live state endpoint reflects updated Category, Support Department (Network Support agent), & filters internal notes from regular user (#1)
+                var liveNewResp = await userClient.GetAsync($"/Tickets/GetTicketLiveState/{createdTicketId}");
+                liveNewResp.EnsureSuccessStatusCode();
+                var liveNewJson = await liveNewResp.Content.ReadAsStringAsync();
+                Assert.Contains("\"status\":\"In Progress\"", liveNewJson);
+                Assert.Contains("\"priority\":\"Critical\"", liveNewJson);
+                Assert.Contains("Network", liveNewJson);
+                Assert.Contains("Network Support", liveNewJson);
+
+                var liveTicket1User = await (await userClient.GetAsync("/Tickets/GetTicketLiveState/1")).Content.ReadAsStringAsync();
+                Assert.DoesNotContain("Internal diagnostics: Checked warranty batch", liveTicket1User);
+
+                // 7. User closes the In Progress ticket with markAsResolved=true + 5-star CSAT -> sets both ResolvedAt & ClosedAt and shows SLA Met
+                using var closeResolvedReq = new HttpRequestMessage(HttpMethod.Post, "/Tickets/CloseWithFeedback")
+                {
+                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["ticketId"] = createdTicketId.ToString(),
+                        ["satisfactionRating"] = "5",
+                        ["feedbackComment"] = "Fixed quickly!",
+                        ["markAsResolved"] = "true",
+                        ["__RequestVerificationToken"] = closeToken
+                    })
+                };
+                closeResolvedReq.Headers.Add("X-Requested-With", "XMLHttpRequest");
+                var closeResolvedResp = await userClient.SendAsync(closeResolvedReq);
+                closeResolvedResp.EnsureSuccessStatusCode();
+                var resolvedClosedLiveJson = await (await userClient.GetAsync($"/Tickets/GetTicketLiveState/{createdTicketId}")).Content.ReadAsStringAsync();
+                Assert.Contains("\"status\":\"Closed\"", resolvedClosedLiveJson);
+                Assert.Contains("\"satisfactionRating\":5", resolvedClosedLiveJson);
+                Assert.DoesNotContain("\"resolvedAtText\":null", resolvedClosedLiveJson);
+                Assert.Contains("SLA Met", resolvedClosedLiveJson);
             }
             finally
             {
