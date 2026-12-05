@@ -215,6 +215,76 @@ body {
     color: white !important;
 }
 
+/* --- Layouts, Authentication & Profile Avatars --- */
+.login-container {
+    flex-grow: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.default-avatar-svg {
+    filter: brightness(0) invert(0.9);
+    width: 24px;
+    height: 24px;
+}
+
+.user-profile-pic {
+    width: 24px;
+    height: 24px;
+    object-fit: cover;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.avatar-wrapper {
+    position: relative;
+    width: 120px;
+    height: 120px;
+    margin: 0 auto;
+    border-radius: 50%;
+    overflow: hidden;
+    background-color: var(--bs-secondary-bg);
+    border: 2px solid var(--bs-border-color);
+    box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+}
+
+.avatar-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+    .avatar-image.default-svg {
+        filter: brightness(0) invert(0.6);
+        padding: 10px;
+    }
+
+.avatar-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.65);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    color: white;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    cursor: pointer;
+}
+
+.avatar-wrapper:hover .avatar-overlay {
+    opacity: 1;
+}
+
+.form-control[readonly] {
+    background-color: var(--bs-tertiary-bg);
+    opacity: 1;
+}
+
 /* DARK MODE STYLES */
 
 /* --- Global Layout & Backgrounds --- */
@@ -425,3 +495,26 @@ body {
     [data-bs-theme="dark"] .list-group-item:hover {
         background-color: #32383e !important;
     }
+
+/* Hierarchical Assign To Dropdown (ViewTicket Agent Actions) */
+#assignedAgentDropdownBtn.dropdown-toggle::after {
+    display: none;
+}
+
+#assignedAgentDropdown .assigned-agent-menu {
+    max-height: 320px;
+    overflow-y: auto;
+}
+
+#assignedAgentDropdown .assign-role-agent {
+    color: #198754 !important;
+}
+
+[data-bs-theme="dark"] #assignedAgentDropdown .assign-role-agent {
+    color: #3fb950 !important;
+}
+
+.assigned-agent-option.active .text-muted {
+    color: inherit !important;
+    opacity: 0.85;
+}
