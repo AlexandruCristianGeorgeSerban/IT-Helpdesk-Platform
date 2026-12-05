@@ -609,43 +609,378 @@
             $('#chatThread').append($msgRow);
         }
 
+        const ticketId = @Model.Id;
+        const categoryToDeptMap = @Html.Raw(ViewBag.CategoryDepartmentMapJson ?? "{}");
+
+        function getMaxLoadedCommentId() {
+            let maxId = 0;
+            document.querySelectorAll('#chatThread [data-comment-id]').forEach(function (el) {
+                const parsed = parseInt(el.getAttribute('data-comment-id') || '0', 10);
+                if (!isNaN(parsed) && parsed > maxId) maxId = parsed;
+            });
+            return maxId;
+        }
+
+        function applyLiveTicketState(state) {
+            if (!state) return;
+
+            if (Array.isArray(state.comments)) {
+                state.comments.forEach(appendChatMessage);
+            }
+
+            const statusBadge = document.getElementById('ticketStatusBadge');
+            if (statusBadge && state.status) {
+                statusBadge.textContent = state.status;
+                statusBadge.className = 'badge fs-6 px-3 ' + (
+                    state.status === 'Open' ? 'bg-primary' :
+                    state.status === 'In Progress' ? 'bg-warning' :
+                    state.status === 'Resolved' ? 'bg-success' : 'bg-secondary'
+                );
+            }
+
+            const prioBadge = document.getElementById('ticketPriorityBadge');
+            if (prioBadge && state.priority) {
+                prioBadge.textContent = state.priority;
+                prioBadge.className = 'badge ' + (
+                    state.priority === 'Low' ? 'bg-secondary' :
+                    state.priority === 'Medium' ? 'bg-info' :
+                    state.priority === 'High' ? 'bg-danger' :
+                    state.priority === 'Critical' ? 'bg-critical' : 'bg-secondary'
+                );
+            }
+
+            const deptEl = document.getElementById('ticketSupportDepartment');
+            if (deptEl && state.supportDepartment) {
+                deptEl.textContent = state.supportDepartment;
+            }
+
+            const catEl = document.getElementById('ticketCategoryName');
+            if (catEl && state.categoryName) {
+                catEl.textContent = state.categoryName;
+            }
+
+            const agentNameEl = document.getElementById('ticketAssignedAgentName');
+            if (agentNameEl && state.assignedAgentName) {
+                agentNameEl.textContent = state.assignedAgentName;
+            }
+
+            const resolvedAgentBadge = document.getElementById('ticketAssignedAgentResolvedBadge');
+            const resolvedAgentText = document.getElementById('ticketAssignedAgentResolvedText');
+            const loadAgentBadge = document.getElementById('ticketAssignedAgentLoadBadge');
+            const loadAgentText = document.getElementById('ticketAssignedAgentLoadText');
+            if (resolvedAgentBadge && loadAgentBadge) {
+                if (state.assignedAgentId && state.isResolvedOrClosed) {
+                    const isClosedOnly = state.status === 'Closed';
+                    if (resolvedAgentText) {
+                        resolvedAgentText.textContent = isClosedOnly ? '0 pts (Closed)' : '0 pts (Resolved)';
+                    }
+                    resolvedAgentBadge.title = isClosedOnly
+                        ? 'Ticket is closed - no active workload points attributed'
+                        : 'Ticket is resolved - no active workload points attributed';
+                    resolvedAgentBadge.classList.remove('d-none');
+                    loadAgentBadge.classList.add('d-none');
+                } else {
+                    resolvedAgentBadge.classList.add('d-none');
+                    if (state.assignedAgentId && typeof state.assignedAgentLoad === 'number') {
+                        const curLoad = state.assignedAgentLoad;
+                        const loadCls = curLoad <= 3
+                            ? 'bg-success-subtle text-success border-success-subtle'
+                            : (curLoad <= 6 ? 'bg-warning-subtle text-warning border-warning-subtle' : 'bg-danger-subtle text-danger border-danger-subtle');
+                        loadAgentBadge.className = 'badge ' + loadCls + ' border rounded-pill small';
+                        if (loadAgentText) loadAgentText.textContent = 'Active Load: ' + curLoad + ' pts';
+                        loadAgentBadge.classList.remove('d-none');
+                    } else {
+                        loadAgentBadge.classList.add('d-none');
+                    }
+                }
+            }
+
+            const slaDueText = document.getElementById('ticketSlaDueDateText');
+            const slaBadgeWrapper = document.getElementById('ticketSlaBadgeWrapper');
+            if (slaDueText && state.dueDateText) {
+                slaDueText.textContent = state.dueDateText;
+            }
+            if (slaBadgeWrapper && state.slaBadge) {
+                const badgeEl = document.createElement('span');
+                badgeEl.className = 'badge ' + state.slaBadge.cssClass + ' shadow-sm mt-1';
+                badgeEl.title = state.slaBadge.tooltip || '';
+                const iconEl = document.createElement('i');
+                iconEl.className = 'bi ' + state.slaBadge.iconClass + ' me-1';
+                badgeEl.append(iconEl, document.createTextNode(state.slaBadge.text || ''));
+                slaBadgeWrapper.replaceChildren(badgeEl);
+            }
+
+            const resolvedRow = document.getElementById('ticketResolvedRow');
+            const resolvedAtText = document.getElementById('ticketResolvedAtText');
+            if (resolvedRow && resolvedAtText) {
+                if (state.isResolvedOrClosed && state.resolvedAtText) {
+                    resolvedAtText.textContent = state.resolvedAtText;
+                    resolvedRow.classList.remove('d-none');
+                } else {
+                    resolvedRow.classList.add('d-none');
+                }
+            }
+
+            const closedRow = document.getElementById('ticketClosedRow');
+            const closedAtText = document.getElementById('ticketClosedAtText');
+            if (closedRow && closedAtText) {
+                if (state.closedAtText) {
+                    closedAtText.textContent = state.closedAtText;
+                    closedRow.classList.remove('d-none');
+                } else {
+                    closedRow.classList.add('d-none');
+                }
+            }
+
+            const csatRow = document.getElementById('ticketCsatRow');
+            const csatStars = document.getElementById('ticketCsatStars');
+            const csatVal = document.getElementById('ticketCsatRatingValue');
+            const csatQuote = document.getElementById('ticketCsatFeedbackQuote');
+            if (csatRow && csatStars && csatVal) {
+                if (state.satisfactionRating) {
+                    csatStars.replaceChildren();
+                    for (let s = 1; s <= 5; s++) {
+                        const star = document.createElement('i');
+                        star.className = 'bi ' + (s <= state.satisfactionRating ? 'bi-star-fill text-warning' : 'bi-star text-muted');
+                        csatStars.appendChild(star);
+                    }
+                    csatVal.textContent = state.satisfactionRating + ' / 5';
+                    if (csatQuote) {
+                        if (state.feedbackComment) {
+                            csatQuote.textContent = '"' + state.feedbackComment + '"';
+                            csatQuote.classList.remove('d-none');
+                        } else {
+                            csatQuote.classList.add('d-none');
+                        }
+                    }
+                    csatRow.classList.remove('d-none');
+                } else {
+                    csatRow.classList.add('d-none');
+                }
+            }
+
+            const discussionCard = document.getElementById('discussionCard');
+            const lockedPanel = document.getElementById('replyLockedPanel');
+            const activePanel = document.getElementById('replyActivePanel');
+            const lockedMsg = document.getElementById('ticketLockedMessage');
+            if (lockedPanel && activePanel) {
+                if (state.isResolvedOrClosed) {
+                    lockedPanel.classList.remove('d-none');
+                    activePanel.classList.add('d-none');
+                    if (discussionCard) discussionCard.classList.add('opacity-75');
+                    if (lockedMsg) lockedMsg.textContent = 'This ticket is ' + (state.status || 'closed').toLowerCase() + ' and locked for new replies.';
+                } else {
+                    lockedPanel.classList.add('d-none');
+                    activePanel.classList.remove('d-none');
+                    if (discussionCard) discussionCard.classList.remove('opacity-75');
+                }
+            }
+
+            const csatActionCard = document.getElementById('csatActionCard');
+            const csatCardTitle = document.getElementById('csatCardTitle');
+            const csatCardSubtitle = document.getElementById('csatCardSubtitle');
+            if (csatActionCard) {
+                if (state.status === 'Closed') {
+                    csatActionCard.classList.add('d-none');
+                } else {
+                    csatActionCard.classList.remove('d-none');
+                    const isResolvedState = state.status === 'Resolved';
+                    if (csatCardTitle) {
+                        const titleIcon = document.createElement('i');
+                        titleIcon.className = 'bi bi-star-half me-2';
+                        csatCardTitle.replaceChildren(titleIcon, document.createTextNode(isResolvedState ? 'Confirm Resolution & Feedback' : 'Close Ticket'));
+                    }
+                    if (csatCardSubtitle) {
+                        csatCardSubtitle.textContent = isResolvedState
+                            ? 'If your issue is resolved, close the ticket and optionally share a CSAT rating.'
+                            : 'No longer need assistance or issue fixed? You can close this ticket with or without rating feedback.';
+                    }
+                    const resolvedGroup = document.getElementById('markAsResolvedGroup');
+                    const resolvedCheck = document.getElementById('markAsResolvedCheck');
+                    if (resolvedGroup) {
+                        resolvedGroup.classList.toggle('d-none', isResolvedState);
+                    }
+                    if (resolvedCheck) {
+                        resolvedCheck.checked = false;
+                    }
+                }
+                const ratingSelect = document.getElementById('csatRatingSelect');
+                const feedbackInput = document.getElementById('csatFeedbackComment');
+                if (state.status === 'Closed') {
+                    if (ratingSelect) ratingSelect.value = '';
+                    if (feedbackInput) feedbackInput.value = '';
+                }
+            }
+
+            if (state.categoryId) $('#agentActionsCategorySelect').val(String(state.categoryId));
+            if (state.supportDepartmentId) $('#agentActionsDepartmentSelect').val(String(state.supportDepartmentId));
+            if (state.status) $('#agentActionsStatusSelect').val(state.status);
+            if (state.priority) $('#agentActionsPrioritySelect').val(state.priority);
+            $('#assignedAgentSelect').val(state.assignedAgentId ? String(state.assignedAgentId) : '');
+            syncAssignedAgentDropdownUI();
+        }
+
+        function syncAssignedAgentDropdownUI() {
+            const selectEl = document.getElementById('assignedAgentSelect');
+            const btnEl = document.getElementById('assignedAgentDropdownBtn');
+            if (!selectEl || !btnEl) return;
+
+            const selectedVal = selectEl.value || '';
+            const selectedOption = selectEl.selectedIndex >= 0 ? selectEl.options[selectEl.selectedIndex] : null;
+            btnEl.textContent = selectedOption ? selectedOption.textContent : '-- Unassigned --';
+
+            document.querySelectorAll('#assignedAgentDropdown .assigned-agent-option').forEach(function (item) {
+                item.classList.toggle('active', (item.getAttribute('data-agent-id') || '') === selectedVal);
+            });
+        }
+
+        function syncTicketState() {
+            const afterId = getMaxLoadedCommentId();
+            $.ajax({
+                url: '/Tickets/GetTicketLiveState/' + ticketId,
+                type: 'GET',
+                data: { afterCommentId: afterId },
+                success: function (state) {
+                    applyLiveTicketState(state);
+                }
+            });
+        }
+
         $(document).ready(function () {
-            window.currentTicketRoomId = @Model.Id;
-            if (window.helpdeskHubConnection) {
-                window.helpdeskHubConnection.on('ReceiveComment', function (res) {
-                    if (res && res.ticketId === @Model.Id) {
+            syncAssignedAgentDropdownUI();
+
+            window.registerTicketViewCallbacks({
+                ticketId: ticketId,
+                onComment: function (res) {
+                    if (res && res.ticketId === ticketId) {
                         appendChatMessage(res);
                     }
-                });
-
-                window.helpdeskHubConnection.on('ReceiveTicketUpdate', function (upd) {
-                    if (!upd || upd.ticketId !== @Model.Id) return;
-                    const badge = document.getElementById('ticketStatusBadge');
-                    if (badge && upd.status) {
-                        badge.textContent = upd.status;
-                        badge.className = 'badge fs-6 px-3 ' + (
-                            upd.status === 'Open' ? 'bg-primary' :
-                            upd.status === 'In Progress' ? 'bg-warning' :
-                            upd.status === 'Resolved' ? 'bg-success' : 'bg-secondary'
-                        );
+                },
+                onUpdate: function (upd) {
+                    if (upd && upd.ticketId === ticketId) {
+                        syncTicketState();
                     }
-                    const prioBadge = document.getElementById('ticketPriorityBadge');
-                    if (prioBadge && upd.priority) {
-                        prioBadge.textContent = upd.priority;
-                        prioBadge.className = 'badge ' + (
-                            upd.priority === 'Low' ? 'bg-secondary' :
-                            upd.priority === 'Medium' ? 'bg-info' :
-                            upd.priority === 'High' ? 'bg-danger' :
-                            upd.priority === 'Critical' ? 'bg-critical' : 'bg-secondary'
-                        );
-                    }
-                });
+                },
+                onSynced: function () {
+                    syncTicketState();
+                }
+            });
 
-                window.joinTicketHubGroup(@Model.Id);
-            }
+            $('#closeTicketForm').on('submit', function (e) {
+                e.preventDefault();
+                const form = this;
+                const $btn = $('#btnCloseWithFeedback');
+                const origHtml = $btn.html();
+                $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Closing...');
+
+                fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new FormData(form)
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    $btn.prop('disabled', false).html(origHtml);
+                    if (res && res.success) {
+                        syncTicketState();
+                        if (window.showLiveToast) {
+                            window.showLiveToast('Ticket Closed', res.message || 'Ticket closed successfully.', 'success', ticketId);
+                        }
+                    } else if (res && res.message) {
+                        alert(res.message);
+                    }
+                })
+                .catch(function () {
+                    $btn.prop('disabled', false).html(origHtml);
+                    alert('Error closing ticket.');
+                });
+            });
+
+            $('#assignedAgentDropdown').on('click', '.assigned-agent-option', function () {
+                const agentVal = $(this).attr('data-agent-id') || '';
+                $('#assignedAgentSelect').val(agentVal).trigger('change');
+                syncAssignedAgentDropdownUI();
+            });
+
+            $('#reopenTicketForm').on('submit', function (e) {
+                e.preventDefault();
+                const form = this;
+                const $btn = $('#btnReopenTicket');
+                const origHtml = $btn.html();
+                $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Reopening...');
+
+                fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new FormData(form)
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    $btn.prop('disabled', false).html(origHtml);
+                    if (res && res.success) {
+                        syncTicketState();
+                        if (window.showLiveToast) {
+                            window.showLiveToast('Ticket Reopened', res.message || 'Ticket reopened.', 'warning', ticketId);
+                        }
+                    }
+                })
+                .catch(function () {
+                    $btn.prop('disabled', false).html(origHtml);
+                    alert('Error reopening ticket.');
+                });
+            });
+
+            $('#agentActionsCategorySelect').on('change', function () {
+                const catId = $(this).val();
+                if (catId && categoryToDeptMap[catId]) {
+                    $('#agentActionsDepartmentSelect').val(String(categoryToDeptMap[catId]));
+                    autoSelectLeastLoadedAgent();
+                }
+            });
+
+            $('#agentActionsDepartmentSelect').on('change', function () {
+                autoSelectLeastLoadedAgent();
+            });
+
+            $('#assignedAgentSelect').on('change', function () {
+                const deptId = $(this).find('option:selected').data('department-id');
+                if (deptId) {
+                    $('#agentActionsDepartmentSelect').val(String(deptId));
+                }
+                $('#smartRoutingNotice').addClass('d-none');
+            });
+
+            $('#agentActionsForm').on('submit', function (e) {
+                e.preventDefault();
+                const form = this;
+                const $btn = $('#btnUpdateTicket');
+                const origHtml = $btn.html();
+                $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Updating...');
+
+                fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new FormData(form)
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    $btn.prop('disabled', false).html(origHtml);
+                    if (res && res.success) {
+                        $('#smartRoutingNotice').addClass('d-none');
+                        syncTicketState();
+                        if (window.showLiveToast) {
+                            window.showLiveToast('Ticket Updated', res.message || 'Ticket properties updated.', 'info', ticketId);
+                        }
+                    }
+                })
+                .catch(function () {
+                    $btn.prop('disabled', false).html(origHtml);
+                    alert('Error updating ticket.');
+                });
+            });
         });
 
-        function sendReply(ticketId) {
+        function sendReply(targetTicketId) {
             var text = $('#commentText').val();
             var files = $('#replyFiles')[0].files;
 
@@ -655,11 +990,12 @@
             $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Sending...');
 
             var formData = new FormData();
-            formData.append('ticketId', ticketId);
+            formData.append('ticketId', targetTicketId);
             formData.append('text', text);
             formData.append('isInternal', $('#isInternalNote').is(':checked'));
 
-            var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+            var tokenInput = document.querySelector('#replyActivePanel input[name="__RequestVerificationToken"]')
+                || document.querySelector('input[name="__RequestVerificationToken"]');
             if (tokenInput) {
                 formData.append('__RequestVerificationToken', tokenInput.value);
             }
@@ -680,7 +1016,6 @@
                         $('#commentText').val('');
                         $('#replyFiles').val('');
                         $('#fileChosenLabel').text('No file chosen');
-
                     } else {
                         alert(res.message);
                     }
@@ -697,16 +1032,25 @@
             const $notice = $('#smartRoutingNotice');
             $notice.removeClass('d-none').html('<span class="spinner-border spinner-border-sm me-1"></span> Calculating least loaded agent...');
 
+            const categoryId = $('#agentActionsCategorySelect').val() || '@Model.CategoryId';
+            const departmentId = $('#agentActionsDepartmentSelect').val() || '';
+
             $.ajax({
                 url: '/Tickets/GetLeastLoadedAgent',
                 type: 'GET',
-                data: { categoryId: '@Model.CategoryId' },
+                data: { categoryId: categoryId, departmentId: departmentId },
                 success: function (res) {
                     if (res && res.success && res.agentId) {
-                        $('#assignedAgentSelect').val(res.agentId);
-                        $notice.removeClass('d-none').html(
-                            `<i class="bi bi-check-circle-fill text-success me-1"></i> Auto-selected: <strong>${res.agentName}</strong> (${res.workload} pts load)`
-                        );
+                        $('#assignedAgentSelect').val(String(res.agentId));
+                        syncAssignedAgentDropdownUI();
+                        if (res.departmentId) {
+                            $('#agentActionsDepartmentSelect').val(String(res.departmentId));
+                        }
+                        $notice.empty().removeClass('d-none');
+                        $notice.append($('<i>').addClass('bi bi-check-circle-fill text-success me-1'));
+                        $notice.append(document.createTextNode(' Auto-selected: '));
+                        $notice.append($('<strong>').text(res.agentName));
+                        $notice.append(document.createTextNode(` (${res.departmentName} • ${res.workload} pts)`));
                     } else {
                         $notice.removeClass('d-none').html('<span class="text-danger">No available agents found.</span>');
                     }
