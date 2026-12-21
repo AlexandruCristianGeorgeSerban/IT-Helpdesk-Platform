@@ -95,7 +95,22 @@ namespace IT_Helpdesk_Platform.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult DeleteConfirmed(int id)
         {
-            _categoryService.DeleteCategory(id);
+            if (_categoryService.HasTicketsInCategory(id))
+            {
+                TempData["ErrorMessage"] = "Cannot delete this category because it is currently assigned to one or more tickets.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            try
+            {
+                _categoryService.DeleteCategory(id);
+                TempData["SuccessMessage"] = "Category deleted successfully.";
+            }
+            catch
+            {
+                TempData["ErrorMessage"] = "Cannot delete this category due to existing related records.";
+            }
+
             return RedirectToAction(nameof(Index));
         }
     }

@@ -16,6 +16,16 @@ namespace IT_Helpdesk_Platform.Controllers
     [Authorize]
     public class TicketsController : Controller
     {
+        private static readonly HashSet<string> ValidStatuses = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Open", "In Progress", "Resolved", "Closed"
+        };
+
+        private static readonly HashSet<string> ValidPriorities = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Low", "Medium", "High", "Critical"
+        };
+
         private readonly ITicketService _ticketService;
         private readonly ICategoryService _categoryService;
         private readonly UserManager<User> _userManager;
@@ -199,34 +209,44 @@ namespace IT_Helpdesk_Platform.Controllers
             ModelState.Remove("Attachments");
             ModelState.Remove("UploadsBrute");
 
-            // Auto-classify category and priority using ML.NET if not selected by user
-            if (model.CategoryId == 0)
+            // Auto-classify only fields left on Auto/empty using ML.NET (never override explicit user choices)
+            bool needsCategoryPrediction = !model.CategoryId.HasValue || model.CategoryId.Value <= 0;
+            bool needsPriorityPrediction = string.IsNullOrWhiteSpace(model.Priority) ||
+                                           string.Equals(model.Priority, "Auto", StringComparison.OrdinalIgnoreCase);
+
+            if (needsCategoryPrediction || needsPriorityPrediction)
             {
                 var prediction = _predictionService.PredictMetadata(model.Title ?? "", model.Description ?? "");
-                if (!string.IsNullOrEmpty(prediction.PredictedCategory))
+                var allCategories = _categoryService.GetAllCategories().ToList();
+
+                if (needsCategoryPrediction)
                 {
-                    var categories = _categoryService.GetAllCategories();
-                    var matchedCategory = categories.FirstOrDefault(c =>
-                        string.Equals(c.Name, prediction.PredictedCategory, StringComparison.OrdinalIgnoreCase));
+                    var matchedCategory = allCategories.FirstOrDefault(c =>
+                        string.Equals(c.Name, prediction.PredictedCategory, StringComparison.OrdinalIgnoreCase))
+                        ?? allCategories.FirstOrDefault();
 
                     if (matchedCategory != null)
                     {
                         model.CategoryId = matchedCategory.Id;
                         ModelState.Remove(nameof(model.CategoryId));
                     }
+                    else
+                    {
+                        ModelState.AddModelError(nameof(model.CategoryId), "No ticket categories are configured in the system.");
+                    }
                 }
 
-                if (string.IsNullOrEmpty(model.Priority) || model.Priority == "Medium")
+                if (needsPriorityPrediction)
                 {
-                    if (!string.IsNullOrEmpty(prediction.PredictedPriority))
-                    {
-                        model.Priority = prediction.PredictedPriority;
-                        ModelState.Remove(nameof(model.Priority));
-                    }
+                    var predictedPriority = prediction.PredictedPriority;
+                    model.Priority = !string.IsNullOrWhiteSpace(predictedPriority) && ValidPriorities.Contains(predictedPriority)
+                        ? predictedPriority
+                        : "Medium";
+                    ModelState.Remove(nameof(model.Priority));
                 }
             }
 
-            if (ModelState.IsValid)
+            if (ModelState.IsValid && model.CategoryId.HasValue)
             {
                 try
                 {
@@ -245,7 +265,7 @@ namespace IT_Helpdesk_Platform.Controllers
                 {
                     Title = model.Title,
                     Description = model.Description,
-                    CategoryId = model.CategoryId,
+                    CategoryId = model.CategoryId.Value,
                     Priority = model.Priority,
                     Status = "Open",
                     CreatedAt = DateTime.UtcNow,
@@ -440,6 +460,12 @@ namespace IT_Helpdesk_Platform.Controllers
                 return Json(new { success = false, message = "Unauthorized: You cannot comment on someone else's ticket." });
             }
 
+            if (string.Equals(ticket.Status, "Resolved", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ticket.Status, "Closed", StringComparison.OrdinalIgnoreCase))
+            {
+                return Json(new { success = false, message = "This ticket is resolved/closed and locked for new replies. Reopen it first." });
+            }
+
             if (files != null && files.Count > 0)
             {
                 try
@@ -541,6 +567,12 @@ namespace IT_Helpdesk_Platform.Controllers
                 return Forbid();
             }
 
+            if (!string.Equals(ticket.Status, "Resolved", StringComparison.OrdinalIgnoreCase) && user.Role != "Admin")
+            {
+                TempData["ErrorMessage"] = "Only resolved tickets can be confirmed and closed with CSAT feedback.";
+                return RedirectToAction("ViewTicket", new { id = ticketId });
+            }
+
             if (satisfactionRating.HasValue && (satisfactionRating.Value < 1 || satisfactionRating.Value > 5))
             {
                 TempData["ErrorMessage"] = "Satisfaction rating must be between 1 and 5 stars.";
@@ -618,6 +650,12 @@ namespace IT_Helpdesk_Platform.Controllers
             var ticket = await _ticketService.GetTicketDetailsAsync(TicketId);
             if (ticket == null) return NotFound();
 
+            if (!ValidStatuses.Contains(Status ?? "") || !ValidPriorities.Contains(Priority ?? ""))
+            {
+                TempData["ErrorMessage"] = "Invalid status or priority value.";
+                return RedirectToAction("ViewTicket", new { id = TicketId });
+            }
+
             var actor = await _userManager.GetUserAsync(User);
             bool priorityChanged = !string.Equals(ticket.Priority, Priority, StringComparison.OrdinalIgnoreCase);
             string? previousStatus = ticket.Status;
@@ -626,7 +664,7 @@ namespace IT_Helpdesk_Platform.Controllers
 
             ticket.Priority = Priority;
             ticket.AssignedAgentId = AssignedAgentId;
-            _ticketService.ApplyStatusTransition(ticket, Status, previousStatus, previousResolvedAt, previousClosedAt);
+            _ticketService.ApplyStatusTransition(ticket, Status!, previousStatus, previousResolvedAt, previousClosedAt);
 
             // Recalculate SLA DueDate from original CreatedAt when priority changes
             if (priorityChanged || !ticket.DueDate.HasValue)

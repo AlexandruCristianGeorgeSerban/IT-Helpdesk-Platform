@@ -15,7 +15,7 @@ namespace IT_Helpdesk_Platform.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("IT_Helpdesk_Platform.Models.Attachment", b =>
                 {
@@ -476,7 +476,7 @@ namespace IT_Helpdesk_Platform.Migrations
                     b.HasOne("IT_Helpdesk_Platform.Models.Category", "Category")
                         .WithMany("Tickets")
                         .HasForeignKey("CategoryId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("IT_Helpdesk_Platform.Models.User", "Requester")
@@ -496,7 +496,7 @@ namespace IT_Helpdesk_Platform.Migrations
                     b.HasOne("IT_Helpdesk_Platform.Models.Department", "Department")
                         .WithMany("Users")
                         .HasForeignKey("DepartmentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Department");

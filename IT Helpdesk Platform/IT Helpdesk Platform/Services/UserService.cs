@@ -31,9 +31,19 @@ namespace IT_Helpdesk_Platform.Services
 
             if (!string.IsNullOrEmpty(searchString))
             {
-                query = query.Where(u => u.FirstName!.Contains(searchString)
-                                      || u.LastName!.Contains(searchString)
-                                      || u.Email!.Contains(searchString));
+                if (int.TryParse(searchString, out int searchId))
+                {
+                    query = query.Where(u => u.Id == searchId
+                                          || u.FirstName!.Contains(searchString)
+                                          || u.LastName!.Contains(searchString)
+                                          || u.Email!.Contains(searchString));
+                }
+                else
+                {
+                    query = query.Where(u => u.FirstName!.Contains(searchString)
+                                          || u.LastName!.Contains(searchString)
+                                          || u.Email!.Contains(searchString));
+                }
             }
 
             return await query.ToListAsync();
@@ -69,15 +79,15 @@ namespace IT_Helpdesk_Platform.Services
             existingUser.DepartmentId = formUser.DepartmentId;
             existingUser.Role = selectedRole;
 
+            var updateResult = await _userManager.UpdateAsync(existingUser);
+            if (!updateResult.Succeeded) return updateResult;
+
             if (!string.IsNullOrEmpty(newPassword))
             {
                 var token = await _userManager.GeneratePasswordResetTokenAsync(existingUser);
                 var passResult = await _userManager.ResetPasswordAsync(existingUser, token, newPassword);
                 if (!passResult.Succeeded) return passResult;
             }
-
-            var updateResult = await _userManager.UpdateAsync(existingUser);
-            if (!updateResult.Succeeded) return updateResult;
 
             var currentRoles = await _userManager.GetRolesAsync(existingUser);
             if (!currentRoles.Contains(selectedRole))

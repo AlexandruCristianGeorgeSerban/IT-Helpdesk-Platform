@@ -1,4 +1,4 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Repositories.Interfaces;
 
 namespace IT_Helpdesk_Platform.Services
@@ -48,5 +48,8 @@ namespace IT_Helpdesk_Platform.Services
 
         public bool CategoryExists(int id) =>
             _wrapper.Category.FindByCondition(c => c.Id == id).Any();
+
+        public bool HasTicketsInCategory(int id) =>
+            _wrapper.Ticket.FindByCondition(t => t.CategoryId == id).Any();
     }
 }

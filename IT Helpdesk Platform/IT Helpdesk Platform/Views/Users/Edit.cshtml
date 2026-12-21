@@ -1,4 +1,4 @@
-﻿@model IT_Helpdesk_Platform.Models.User
+@model IT_Helpdesk_Platform.Models.User
 
 @{
     ViewData["Title"] = "Edit User";
@@ -27,10 +27,17 @@
                         </div>
                     </div>
 
-                    <div class="mb-3">
-                        <label asp-for="Email" class="form-label fw-bold">Email Address</label>
-                        <input asp-for="Email" class="form-control" type="email" />
-                        <span asp-validation-for="Email" class="text-danger small"></span>
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label asp-for="Email" class="form-label fw-bold">Email Address</label>
+                            <input asp-for="Email" class="form-control" type="email" />
+                            <span asp-validation-for="Email" class="text-danger small"></span>
+                        </div>
+                        <div class="col-md-6">
+                            <label asp-for="PhoneNumber" class="form-label fw-bold">Phone Number</label>
+                            <input asp-for="PhoneNumber" class="form-control" type="tel" placeholder="+40 7XX XXX XXX" />
+                            <span asp-validation-for="PhoneNumber" class="text-danger small"></span>
+                        </div>
                     </div>
 
                     <div class="mb-4">

@@ -1,4 +1,4 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -95,7 +95,22 @@ namespace IT_Helpdesk_Platform.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult DeleteConfirmed(int id)
         {
-            _departmentService.DeleteDepartment(id);
+            if (_departmentService.HasUsersInDepartment(id))
+            {
+                TempData["ErrorMessage"] = "Cannot delete this department because one or more users belong to it.";
+                return RedirectToAction(nameof(Index));
+            }
+
+            try
+            {
+                _departmentService.DeleteDepartment(id);
+                TempData["SuccessMessage"] = "Department deleted successfully.";
+            }
+            catch
+            {
+                TempData["ErrorMessage"] = "Cannot delete this department due to existing related records.";
+            }
+
             return RedirectToAction(nameof(Index));
         }
     }

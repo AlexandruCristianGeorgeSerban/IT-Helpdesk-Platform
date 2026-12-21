@@ -1,4 +1,4 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Repositories.Interfaces;
 
 namespace IT_Helpdesk_Platform.Services
@@ -48,5 +48,8 @@ namespace IT_Helpdesk_Platform.Services
 
         public bool DepartmentExists(int id) =>
             _wrapper.Department.FindByCondition(d => d.Id == id).Any();
+
+        public bool HasUsersInDepartment(int id) =>
+            _wrapper.User.FindByCondition(u => u.DepartmentId == id).Any();
     }
 }

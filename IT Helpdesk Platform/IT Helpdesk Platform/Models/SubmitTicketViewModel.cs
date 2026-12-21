@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace IT_Helpdesk_Platform.Models
 {
@@ -8,11 +8,11 @@ namespace IT_Helpdesk_Platform.Models
         [StringLength(200)]
         public string Title { get; set; } = default!;
 
-        [Required(ErrorMessage = "Please select a category.")]
-        public int CategoryId { get; set; }
+        // Nullable so users can leave Category unselected and let ML.NET auto-detect server-side
+        public int? CategoryId { get; set; }
 
         [Required]
-        public string Priority { get; set; } = "Medium";
+        public string Priority { get; set; } = "Auto";
 
         [Required(ErrorMessage = "Please provide a description.")]
         public string Description { get; set; } = default!;
