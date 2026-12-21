@@ -139,9 +139,14 @@ namespace IT_Helpdesk_Platform.Controllers
                 try
                 {
                     var existing = await _ticketService.GetTicketDetailsAsync(id);
+                    if (existing != null)
+                    {
+                        ticket.SlaEscalationStage = existing.SlaEscalationStage;
+                    }
                     if (existing != null && !string.Equals(existing.Priority, ticket.Priority, StringComparison.OrdinalIgnoreCase))
                     {
                         ticket.DueDate = _ticketService.CalculateDueDate(ticket.Priority, existing.CreatedAt);
+                        TicketService.ResetSlaStageIfSafe(ticket);
                     }
 
                     _ticketService.ApplyStatusTransition(
@@ -682,6 +687,10 @@ namespace IT_Helpdesk_Platform.Controllers
 
             string targetStatus = ticket.AssignedAgentId.HasValue ? "In Progress" : "Open";
             _ticketService.ApplyStatusTransition(ticket, targetStatus, ticket.Status, ticket.ResolvedAt, ticket.ClosedAt);
+            if (ticket.SlaEscalationStage != 0)
+            {
+                TicketService.ResetSlaStageIfSafe(ticket);
+            }
 
             ClearTicketNavigationProperties(ticket);
             await _ticketService.UpdateTicketAsync(ticket);
@@ -754,6 +763,7 @@ namespace IT_Helpdesk_Platform.Controllers
             if (priorityChanged || !ticket.DueDate.HasValue)
             {
                 ticket.DueDate = _ticketService.CalculateDueDate(Priority, ticket.CreatedAt);
+                TicketService.ResetSlaStageIfSafe(ticket);
             }
 
             ClearTicketNavigationProperties(ticket);
