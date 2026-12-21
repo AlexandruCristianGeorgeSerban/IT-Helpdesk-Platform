@@ -1,4 +1,4 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Repositories.Interfaces;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Hosting;

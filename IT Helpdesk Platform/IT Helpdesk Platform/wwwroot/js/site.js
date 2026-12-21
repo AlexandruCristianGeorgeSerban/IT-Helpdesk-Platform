@@ -1,4 +1,4 @@
-﻿/* IT Helpdesk Platform */
+/* IT Helpdesk Platform */
 
 // 1. Password Visibility Toggle
 // Allows users to reveal or hide their password in input fields

@@ -80,11 +80,13 @@ launchSettings.json.user
 appsettings.Local.json
 .env
 
-# Ignoră fișierele de test încărcate de utilizatori în wwwroot/uploads, dar păstrează structura de foldere
+# Ignoră fișierele de test încărcate de utilizatori în wwwroot/uploads și App_Data/uploads, dar păstrează structura de foldere
 **/wwwroot/uploads/avatars/*
 !**/wwwroot/uploads/avatars/.gitkeep
 **/wwwroot/uploads/tickets/*
 !**/wwwroot/uploads/tickets/.gitkeep
+**/App_Data/uploads/tickets/*
+!**/App_Data/uploads/tickets/.gitkeep
 
 # Fișiere temporare ML.NET (AutoML logs)
 *.mlnet.log

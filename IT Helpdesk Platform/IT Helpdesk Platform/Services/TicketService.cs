@@ -1,5 +1,6 @@
 using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Repositories.Interfaces;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,13 +8,61 @@ namespace IT_Helpdesk_Platform.Services
 {
     public class TicketService : Interfaces.ITicketService
     {
+        public static readonly HashSet<string> AllowedAttachmentExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf", ".txt", ".log", ".csv", ".docx", ".xlsx"
+        };
+
+        public static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".jpg", ".jpeg", ".png", ".gif", ".webp"
+        };
+
+        public const long MaxAttachmentSizeBytes = 10 * 1024 * 1024; // 10 MB
+
         private readonly IRepositoryWrapper _wrapper;
         private readonly UserManager<User> _userManager;
+        private readonly IWebHostEnvironment _env;
 
-        public TicketService(IRepositoryWrapper wrapper, UserManager<User> userManager)
+        public TicketService(IRepositoryWrapper wrapper, UserManager<User> userManager, IWebHostEnvironment env)
         {
             _wrapper = wrapper;
             _userManager = userManager;
+            _env = env;
+        }
+
+        public static bool IsImageFile(string? fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)) return false;
+            return ImageExtensions.Contains(Path.GetExtension(fileName));
+        }
+
+        public static string? ResolveAttachmentPhysicalPath(string? storedFilePath, IWebHostEnvironment env)
+        {
+            if (string.IsNullOrWhiteSpace(storedFilePath)) return null;
+
+            var fileName = Path.GetFileName(storedFilePath.Replace('\\', '/'));
+            if (string.IsNullOrWhiteSpace(fileName)) return null;
+
+            var privateDir = Path.GetFullPath(Path.Combine(env.ContentRootPath, "App_Data", "uploads", "tickets"));
+            var privateCandidate = Path.GetFullPath(Path.Combine(privateDir, fileName));
+            if (privateCandidate.StartsWith(privateDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(privateCandidate))
+            {
+                return privateCandidate;
+            }
+
+            // Legacy fallback for files previously stored under wwwroot/uploads/tickets
+            var webRoot = env.WebRootPath ?? Path.Combine(env.ContentRootPath, "wwwroot");
+            var legacyDir = Path.GetFullPath(Path.Combine(webRoot, "uploads", "tickets"));
+            var legacyCandidate = Path.GetFullPath(Path.Combine(legacyDir, fileName));
+            if (legacyCandidate.StartsWith(legacyDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(legacyCandidate))
+            {
+                return legacyCandidate;
+            }
+
+            return null;
         }
 
         public async Task<IEnumerable<Ticket>> GetAllTicketsAsync() =>
@@ -98,8 +147,27 @@ namespace IT_Helpdesk_Platform.Services
             await _wrapper.SaveAsync();
         }
 
-        public async Task DeleteTicketAsync(int id) =>
+        public async Task DeleteTicketAsync(int id)
+        {
+            var ticket = await _wrapper.Ticket.GetTicketByIdAsync(id);
+            if (ticket != null)
+            {
+                var attachments = (ticket.Attachments ?? Enumerable.Empty<Attachment>())
+                    .Concat((ticket.Comments ?? Enumerable.Empty<Comment>()).SelectMany(c => c.Attachments ?? Enumerable.Empty<Attachment>()))
+                    .ToList();
+
+                foreach (var attachment in attachments)
+                {
+                    var physicalPath = ResolveAttachmentPhysicalPath(attachment.FilePath, _env);
+                    if (physicalPath != null && File.Exists(physicalPath))
+                    {
+                        File.Delete(physicalPath);
+                    }
+                }
+            }
+
             await _wrapper.Ticket.DeleteTicketWithRelationsAsync(id);
+        }
 
         public bool TicketExists(int id) => _wrapper.Ticket.TicketExists(id);
 
@@ -138,41 +206,70 @@ namespace IT_Helpdesk_Platform.Services
             await _wrapper.SaveAsync();
         }
 
-        public async Task<List<string>> ProcessAttachmentsAsync(int ticketId, IEnumerable<IFormFile> files, int? commentId = null)
-        {
-            var uploadedFilePaths = new List<string>();
-            if (files == null || !files.Any()) return uploadedFilePaths;
+        public async Task<Attachment?> GetAttachmentByIdAsync(int id) =>
+            await _wrapper.Attachment.GetAttachmentWithRelationsAsync(id);
 
-            string uploadFolder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "tickets");
-            if (!Directory.Exists(uploadFolder)) Directory.CreateDirectory(uploadFolder);
+        public void ValidateAttachments(IEnumerable<IFormFile>? files)
+        {
+            if (files == null) return;
 
             foreach (var file in files)
             {
-                if (file.Length > 0)
+                if (file == null || file.Length == 0) continue;
+
+                if (file.Length > MaxAttachmentSizeBytes)
                 {
-                    string uniqueFileName = Guid.NewGuid().ToString() + "_" + Path.GetFileName(file.FileName);
-                    string filePath = Path.Combine(uploadFolder, uniqueFileName);
+                    throw new InvalidOperationException($"File '{Path.GetFileName(file.FileName)}' exceeds the maximum allowed size of 10 MB.");
+                }
 
-                    using (var fileStream = new FileStream(filePath, FileMode.Create))
-                    {
-                        await file.CopyToAsync(fileStream);
-                    }
-
-                    var attachment = new Attachment
-                    {
-                        FileName = file.FileName,
-                        FilePath = "/uploads/tickets/" + uniqueFileName,
-                        TicketId = ticketId,
-                        CommentId = commentId,
-                        CreatedAt = DateTime.UtcNow
-                    };
-
-                    _wrapper.Attachment.Create(attachment);
-                    uploadedFilePaths.Add(attachment.FilePath);
+                var ext = Path.GetExtension(file.FileName);
+                if (string.IsNullOrWhiteSpace(ext) || !AllowedAttachmentExtensions.Contains(ext))
+                {
+                    throw new InvalidOperationException($"File type '{ext}' is not allowed. Supported formats: JPG, JPEG, PNG, GIF, WEBP, PDF, TXT, LOG, CSV, DOCX, XLSX.");
                 }
             }
+        }
+
+        public async Task<List<Attachment>> ProcessAttachmentsAsync(int ticketId, IEnumerable<IFormFile> files, int? commentId = null)
+        {
+            var createdAttachments = new List<Attachment>();
+            if (files == null) return createdAttachments;
+
+            var nonEmptyFiles = files.Where(f => f != null && f.Length > 0).ToList();
+            if (!nonEmptyFiles.Any()) return createdAttachments;
+
+            // Validate every file before writing any to disk
+            ValidateAttachments(nonEmptyFiles);
+
+            string uploadFolder = Path.Combine(_env.ContentRootPath, "App_Data", "uploads", "tickets");
+            if (!Directory.Exists(uploadFolder)) Directory.CreateDirectory(uploadFolder);
+
+            foreach (var file in nonEmptyFiles)
+            {
+                string safeOriginalName = Path.GetFileName(file.FileName);
+                string uniqueFileName = $"{Guid.NewGuid()}_{safeOriginalName}";
+                string filePath = Path.Combine(uploadFolder, uniqueFileName);
+
+                using (var fileStream = new FileStream(filePath, FileMode.Create))
+                {
+                    await file.CopyToAsync(fileStream);
+                }
+
+                var attachment = new Attachment
+                {
+                    FileName = safeOriginalName,
+                    FilePath = uniqueFileName,
+                    TicketId = ticketId,
+                    CommentId = commentId,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                _wrapper.Attachment.Create(attachment);
+                createdAttachments.Add(attachment);
+            }
+
             await _wrapper.SaveAsync();
-            return uploadedFilePaths;
+            return createdAttachments;
         }
 
         public async Task<IEnumerable<User>> GetSupportStaffAsync()

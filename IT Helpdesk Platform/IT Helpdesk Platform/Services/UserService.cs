@@ -1,5 +1,6 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services.Interfaces;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Generic;
@@ -14,12 +15,14 @@ namespace IT_Helpdesk_Platform.Services
         private readonly UserManager<User> _userManager;
         private readonly RoleManager<IdentityRole<int>> _roleManager;
         private readonly HelpdeskContext _context;
+        private readonly IWebHostEnvironment _env;
 
-        public UserService(UserManager<User> userManager, RoleManager<IdentityRole<int>> roleManager, HelpdeskContext context)
+        public UserService(UserManager<User> userManager, RoleManager<IdentityRole<int>> roleManager, HelpdeskContext context, IWebHostEnvironment env)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _context = context;
+            _env = env;
         }
 
         public async Task<IEnumerable<User>> GetFilteredUsersAsync(string? searchString)
@@ -105,9 +108,12 @@ namespace IT_Helpdesk_Platform.Services
             var user = await _userManager.FindByIdAsync(id.ToString());
             if (user == null) return IdentityResult.Failed(new IdentityError { Description = "User not found" });
 
-            if (!string.IsNullOrEmpty(user.ProfilePicturePath))
+            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+            if (!string.IsNullOrEmpty(user.ProfilePicturePath) &&
+                !user.ProfilePicturePath.StartsWith("/images/", StringComparison.OrdinalIgnoreCase) &&
+                !user.ProfilePicturePath.StartsWith("/uploads/avatars/default_", StringComparison.OrdinalIgnoreCase))
             {
-                string filePath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", user.ProfilePicturePath.TrimStart('/'));
+                string filePath = Path.Combine(webRoot, user.ProfilePicturePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
                 if (File.Exists(filePath)) File.Delete(filePath);
             }
 
@@ -133,8 +139,8 @@ namespace IT_Helpdesk_Platform.Services
 
             foreach (var attachment in allAttachmentsToDelete)
             {
-                string path = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", attachment.FilePath.TrimStart('/'));
-                if (File.Exists(path)) File.Delete(path);
+                string? path = TicketService.ResolveAttachmentPhysicalPath(attachment.FilePath, _env);
+                if (path != null && File.Exists(path)) File.Delete(path);
             }
 
             _context.Attachments.RemoveRange(allAttachmentsToDelete);
