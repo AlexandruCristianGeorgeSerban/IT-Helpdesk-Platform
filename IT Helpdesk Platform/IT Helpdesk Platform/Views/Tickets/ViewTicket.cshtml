@@ -77,7 +77,7 @@
                 }
             </div>
 
-            <div class="content-card shadow-sm p-4 bg-white rounded @chatCardClass">
+            <div id="discussionCard" class="content-card shadow-sm p-4 bg-white rounded @chatCardClass">
                 <h5 class="mb-4"><i class="bi bi-chat-left-text me-2"></i>Discussion Thread</h5>
                 
                 <div id="chatThread" class="pe-2">
@@ -176,59 +176,55 @@
                     }
                 </div>
 
-                @if (isResolvedOrClosed)
-                {
-                    <div class="mt-4 pt-3 border-top text-center">
-                        <p class="text-muted mb-2">
-                            <i class="bi bi-lock-fill"></i>
-                            This ticket is @(Model.Status?.ToLower() ?? "closed") and locked for new replies.
-                        </p>
-                        @if (isRequester || isITStaff)
-                        {
-                            <form asp-action="ReopenTicket" method="post" class="d-inline">
-                                <input type="hidden" name="ticketId" value="@Model.Id" />
-                                <button type="submit" class="btn btn-outline-warning btn-sm">
-                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen Ticket
-                                </button>
-                            </form>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <div class="mt-4 pt-3 border-top">
-                        @Html.AntiForgeryToken()
-                        <div class="mb-3">
-                            <textarea class="form-control bg-light mb-2" id="commentText" rows="3" placeholder="Type your reply here..."></textarea>
-    
-                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
-                                <div class="d-flex align-items-center gap-2">
-                                    <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
-                                        <i class="bi bi-paperclip me-1"></i> Choose Files
-                                    </label>
-                                    <input type="file" id="replyFiles" name="replyFiles" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.log,.csv,.docx,.xlsx" class="d-none" onchange="updateFileLabel(this)" />
-                                    <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
-                                </div>
-
-                                @if (isITStaff)
-                                {
-                                    <div class="form-check form-switch mb-0">
-                                        <input class="form-check-input" type="checkbox" id="isInternalNote">
-                                        <label class="form-check-label small fw-bold text-warning-emphasis" for="isInternalNote">
-                                            <i class="bi bi-eye-slash-fill me-1"></i>Internal IT Note (hidden from client)
-                                        </label>
-                                    </div>
-                                }
-                            </div>
-                        </div>
-                        
-                        <div class="d-flex justify-content-end align-items-center">
-                            <button type="button" id="btnSendReply" onclick="sendReply(@Model.Id)" class="btn btn-primary px-4">
-                                <i class="bi bi-reply-fill me-1"></i> Send Reply
+                <div id="replyLockedPanel" class="mt-4 pt-3 border-top text-center @(isResolvedOrClosed ? "" : "d-none")">
+                    <p class="text-muted mb-2">
+                        <i class="bi bi-lock-fill me-1"></i>
+                        <span id="ticketLockedMessage">This ticket is @(Model.Status?.ToLower() ?? "closed") and locked for new replies.</span>
+                    </p>
+                    @if (isRequester || isITStaff)
+                    {
+                        <form id="reopenTicketForm" asp-action="ReopenTicket" method="post" class="d-inline">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="ticketId" value="@Model.Id" />
+                            <button type="submit" id="btnReopenTicket" class="btn btn-outline-warning btn-sm">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen Ticket
                             </button>
+                        </form>
+                    }
+                </div>
+
+                <div id="replyActivePanel" class="mt-4 pt-3 border-top @(isResolvedOrClosed ? "d-none" : "")">
+                    @Html.AntiForgeryToken()
+                    <div class="mb-3">
+                        <textarea class="form-control bg-light mb-2" id="commentText" rows="3" placeholder="Type your reply here..."></textarea>
+
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
+                                    <i class="bi bi-paperclip me-1"></i> Choose Files
+                                </label>
+                                <input type="file" id="replyFiles" name="replyFiles" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.log,.csv,.docx,.xlsx" class="d-none" onchange="updateFileLabel(this)" />
+                                <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
+                            </div>
+
+                            @if (isITStaff)
+                            {
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" id="isInternalNote">
+                                    <label class="form-check-label small fw-bold text-warning-emphasis" for="isInternalNote">
+                                        <i class="bi bi-eye-slash-fill me-1"></i>Internal IT Note (hidden from client)
+                                    </label>
+                                </div>
+                            }
                         </div>
                     </div>
-                }
+                    
+                    <div class="d-flex justify-content-end align-items-center">
+                        <button type="button" id="btnSendReply" onclick="sendReply(@Model.Id)" class="btn btn-primary px-4">
+                            <i class="bi bi-reply-fill me-1"></i> Send Reply
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -239,10 +235,18 @@
                     <li class="mb-3">
                         <span class="text-muted d-block small fw-bold">Requester</span>
                         <strong>@(Model.Requester != null ? $"{Model.Requester.FirstName} {Model.Requester.LastName}" : "Unknown")</strong>
+                        @if (Model.Requester?.Department != null)
+                        {
+                            <span class="text-muted small d-block">Requester Dept: @Model.Requester.Department.Name</span>
+                        }
                     </li>
                     <li class="mb-3">
-                        <span class="text-muted d-block small fw-bold">Department</span>
-                        <strong>@(Model.Requester?.Department?.Name ?? "N/A")</strong>
+                        <span class="text-muted d-block small fw-bold">Support Department</span>
+                        <strong id="ticketSupportDepartment">@(ViewBag.CurrentSupportDepartment ?? "IT Support")</strong>
+                    </li>
+                    <li class="mb-3">
+                        <span class="text-muted d-block small fw-bold">Category</span>
+                        <strong id="ticketCategoryName">@(Model.Category?.Name ?? "N/A")</strong>
                     </li>
                     <li class="mb-3">
                         <span class="text-muted d-block small fw-bold">Created</span>
@@ -250,52 +254,43 @@
                     </li>
                     <li class="mb-3">
                         <span class="text-muted d-block small fw-bold">SLA Due Date</span>
-                        @if (Model.DueDate.HasValue)
-                        {
+                        <div id="ticketSlaContainer" class="@(Model.DueDate.HasValue ? "" : "d-none")">
                             <div class="d-flex align-items-center flex-wrap gap-2 mt-1">
-                                <span>@Model.DueDate.Value.ToString("MMM dd, yyyy, HH:mm")</span>
-                                <partial name="_SlaStatusBadge" model="Model" />
+                                <span id="ticketSlaDueDateText">@(Model.DueDate?.ToString("MMM dd, yyyy, HH:mm") ?? "")</span>
+                                <span id="ticketSlaBadgeWrapper">
+                                    <partial name="_SlaStatusBadge" model="Model" />
+                                </span>
                             </div>
 
-                            @if (isResolvedOrClosed && Model.ResolvedAt.HasValue)
-                            {
-                                <div class="mt-2 text-muted small">
-                                    <i class="bi bi-calendar-check text-success me-1"></i>
-                                    <span>Resolved on: @Model.ResolvedAt.Value.ToString("MMM dd, yyyy, HH:mm")</span>
-                                </div>
-                            }
-                            @if (Model.ClosedAt.HasValue)
-                            {
-                                <div class="mt-1 text-muted small">
-                                    <i class="bi bi-archive-fill text-secondary me-1"></i>
-                                    <span>Closed on: @Model.ClosedAt.Value.ToString("MMM dd, yyyy, HH:mm")</span>
-                                </div>
-                            }
-                        }
-                        else
-                        {
-                            <span class="text-muted">Not specified</span>
-                        }
-                    </li>
-                    @if (Model.SatisfactionRating.HasValue)
-                    {
-                        <li class="mb-3">
-                            <span class="text-muted d-block small fw-bold">Customer Satisfaction (CSAT)</span>
-                            <div class="mt-1">
-                                <span class="badge bg-warning-subtle text-dark border border-warning-subtle rounded-pill">
-                                    @for (int s = 1; s <= 5; s++)
-                                    {
-                                        <i class="bi @(s <= Model.SatisfactionRating.Value ? "bi-star-fill text-warning" : "bi-star text-muted")"></i>
-                                    }
-                                    <span class="ms-1 fw-bold">@Model.SatisfactionRating / 5</span>
-                                </span>
-                                @if (!string.IsNullOrWhiteSpace(Model.FeedbackComment))
-                                {
-                                    <p class="small text-muted fst-italic mb-0 mt-1">"@Model.FeedbackComment"</p>
-                                }
+                            <div id="ticketResolvedRow" class="mt-2 text-muted small @(isResolvedOrClosed && Model.ResolvedAt.HasValue ? "" : "d-none")">
+                                <i class="bi bi-calendar-check text-success me-1"></i>
+                                <span>Resolved on: <span id="ticketResolvedAtText">@(Model.ResolvedAt?.ToString("MMM dd, yyyy, HH:mm") ?? "")</span></span>
                             </div>
-                        </li>
-                    }
+                            <div id="ticketClosedRow" class="mt-1 text-muted small @(Model.ClosedAt.HasValue ? "" : "d-none")">
+                                <i class="bi bi-archive-fill text-secondary me-1"></i>
+                                <span>Closed on: <span id="ticketClosedAtText">@(Model.ClosedAt?.ToString("MMM dd, yyyy, HH:mm") ?? "")</span></span>
+                            </div>
+                        </div>
+                        <span id="ticketSlaEmpty" class="text-muted @(Model.DueDate.HasValue ? "d-none" : "")">Not specified</span>
+                    </li>
+                    <li id="ticketCsatRow" class="mb-3 @(Model.SatisfactionRating.HasValue ? "" : "d-none")">
+                        <span class="text-muted d-block small fw-bold">Customer Satisfaction (CSAT)</span>
+                        <div class="mt-1">
+                            <span class="badge bg-warning-subtle text-dark border border-warning-subtle rounded-pill">
+                                <span id="ticketCsatStars">
+                                    @if (Model.SatisfactionRating.HasValue)
+                                    {
+                                        @for (int s = 1; s <= 5; s++)
+                                        {
+                                            <i class="bi @(s <= Model.SatisfactionRating.Value ? "bi-star-fill text-warning" : "bi-star text-muted")"></i>
+                                        }
+                                    }
+                                </span>
+                                <span id="ticketCsatRatingValue" class="ms-1 fw-bold">@(Model.SatisfactionRating.HasValue ? $"{Model.SatisfactionRating} / 5" : "")</span>
+                            </span>
+                            <p id="ticketCsatFeedbackQuote" class="small text-muted fst-italic mb-0 mt-1 @(!string.IsNullOrWhiteSpace(Model.FeedbackComment) ? "" : "d-none")">@(!string.IsNullOrWhiteSpace(Model.FeedbackComment) ? $"\"{Model.FeedbackComment}\"" : "")</p>
+                        </div>
+                    </li>
                     <li class="mb-3">
                         <span class="text-muted d-block small fw-bold">Priority</span>
                         <span id="ticketPriorityBadge" class="badge @priorityTextClass">@Model.Priority</span>
@@ -303,26 +298,16 @@
                     <li class="mb-0">
                         <span class="text-muted d-block small fw-bold">Assigned to</span>
                         <div class="d-flex align-items-center flex-wrap gap-2 mt-1">
-                            <strong>@(Model.AssignedAgent != null ? $"{Model.AssignedAgent.FirstName} {Model.AssignedAgent.LastName}" : "Unassigned")</strong>
+                            <strong id="ticketAssignedAgentName">@(Model.AssignedAgent != null ? $"{Model.AssignedAgent.FirstName} {Model.AssignedAgent.LastName}" : "Unassigned")</strong>
                             @if (isITStaff)
                             {
-                                @if (isResolvedOrClosed)
-                                {
-                                    <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill small" title="Ticket is resolved - no active workload points attributed">
-                                        <i class="bi bi-check-circle me-1"></i>0 pts (Resolved)
-                                    </span>
-                                }
-                                else if (Model.AssignedAgent != null && ViewBag.CurrentAgentLoad != null)
-                                {
-                                    int curLoad = (int)ViewBag.CurrentAgentLoad;
-                                    string loadBadgeClass = curLoad <= 3 
-                                        ? "bg-success-subtle text-success border-success-subtle" 
-                                        : (curLoad <= 6 ? "bg-warning-subtle text-warning border-warning-subtle" : "bg-danger-subtle text-danger border-danger-subtle");
-
-                                    <span class="badge @loadBadgeClass border rounded-pill small" title="Agent's overall active workload from pending tickets">
-                                        <i class="bi bi-speedometer2 me-1"></i>Active Load: @curLoad pts
-                                    </span>
-                                }
+                                bool isTicketClosedState = string.Equals(Model.Status, "Closed", StringComparison.OrdinalIgnoreCase);
+                                <span id="ticketAssignedAgentResolvedBadge" class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill small @(isResolvedOrClosed && Model.AssignedAgent != null ? "" : "d-none")" title="Ticket is @(isTicketClosedState ? "closed" : "resolved") - no active workload points attributed">
+                                    <i class="bi bi-check-circle me-1"></i><span id="ticketAssignedAgentResolvedText">0 pts (@(isTicketClosedState ? "Closed" : "Resolved"))</span>
+                                </span>
+                                <span id="ticketAssignedAgentLoadBadge" class="badge @((ViewBag.CurrentAgentLoad ?? 0) <= 3 ? "bg-success-subtle text-success border-success-subtle" : ((ViewBag.CurrentAgentLoad ?? 0) <= 6 ? "bg-warning-subtle text-warning border-warning-subtle" : "bg-danger-subtle text-danger border-danger-subtle")) border rounded-pill small @(!isResolvedOrClosed && Model.AssignedAgent != null && ViewBag.CurrentAgentLoad != null ? "" : "d-none")" title="Agent's overall active workload from pending tickets">
+                                    <i class="bi bi-speedometer2 me-1"></i><span id="ticketAssignedAgentLoadText">Active Load: @(ViewBag.CurrentAgentLoad ?? 0) pts</span>
+                                </span>
                             }
                         </div>
                     </li>
@@ -364,21 +349,37 @@
                 </div>
             }
 
-            @if (Model.Status == "Resolved" && (isRequester || User.IsInRole("Admin")))
+            @if (isRequester)
             {
-                <div class="content-card border-primary border border-2 shadow-sm bg-white p-4 rounded mb-4">
-                    <h6 class="mb-2 fw-bold text-primary">
-                        <i class="bi bi-star-half me-2"></i>Confirm Resolution &amp; Feedback
+                bool isClosed = string.Equals(Model.Status, "Closed", StringComparison.OrdinalIgnoreCase);
+                bool isResolvedState = string.Equals(Model.Status, "Resolved", StringComparison.OrdinalIgnoreCase);
+                <div id="csatActionCard" class="content-card border-primary border border-2 shadow-sm bg-white p-4 rounded mb-4 @(isClosed ? "d-none" : "")">
+                    <h6 id="csatCardTitle" class="mb-2 fw-bold text-primary">
+                        <i class="bi bi-star-half me-2"></i>@(isResolvedState ? "Confirm Resolution & Feedback" : "Close Ticket")
                     </h6>
-                    <p class="small text-muted mb-3">If your issue is resolved, confirm closure and rate your support experience (CSAT).</p>
+                    <p id="csatCardSubtitle" class="small text-muted mb-3">
+                        @(isResolvedState
+                            ? "If your issue is resolved, close the ticket and optionally share a CSAT rating."
+                            : "No longer need assistance or issue fixed? You can close this ticket with or without rating feedback.")
+                    </p>
 
-                    <form asp-action="CloseWithFeedback" method="post">
+                    <form id="closeTicketForm" asp-action="CloseWithFeedback" method="post">
+                        @Html.AntiForgeryToken()
                         <input type="hidden" name="ticketId" value="@Model.Id" />
 
+                        <div id="markAsResolvedGroup" class="form-check mb-3 @(isResolvedState ? "d-none" : "")">
+                            <input class="form-check-input" type="checkbox" id="markAsResolvedCheck" name="markAsResolved" value="true" />
+                            <label class="form-check-label small fw-semibold" for="markAsResolvedCheck">
+                                Mark issue as Resolved
+                            </label>
+                            <div class="form-text small">Check this if the issue was fixed before closing.</div>
+                        </div>
+
                         <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">Satisfaction Rating (1–5 Stars)</label>
-                            <select name="satisfactionRating" class="form-select form-select-sm" required>
-                                <option value="5" selected>★★★★★ (5 - Excellent)</option>
+                            <label class="form-label small fw-bold text-muted">Satisfaction Rating (Optional)</label>
+                            <select id="csatRatingSelect" name="satisfactionRating" class="form-select form-select-sm">
+                                <option value="" selected>-- Optional: Skip rating --</option>
+                                <option value="5">★★★★★ (5 - Excellent)</option>
                                 <option value="4">★★★★☆ (4 - Good)</option>
                                 <option value="3">★★★☆☆ (3 - Average)</option>
                                 <option value="2">★★☆☆☆ (2 - Poor)</option>
@@ -387,12 +388,12 @@
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">Optional Feedback Comment</label>
-                            <textarea name="feedbackComment" class="form-control form-control-sm" rows="2" placeholder="Share any feedback about the resolution..."></textarea>
+                            <label class="form-label small fw-bold text-muted">Feedback Comment (Optional)</label>
+                            <textarea id="csatFeedbackComment" name="feedbackComment" class="form-control form-control-sm" rows="2" placeholder="Share any feedback about the resolution..."></textarea>
                         </div>
 
-                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-bold shadow-sm">
-                            <i class="bi bi-check2-circle me-1"></i> Confirm &amp; Close Ticket
+                        <button type="submit" id="btnCloseWithFeedback" class="btn btn-primary btn-sm w-100 fw-bold shadow-sm">
+                            <i class="bi bi-check2-circle me-1"></i> Close Ticket
                         </button>
                     </form>
                 </div>
@@ -405,12 +406,23 @@
                         <i class="bi bi-gear-fill me-2"></i>Agent Actions
                     </h6>
                     
-                    <form asp-action="UpdateTicketStatus" method="post">
+                    <form id="agentActionsForm" asp-action="UpdateTicketStatus" method="post">
+                        @Html.AntiForgeryToken()
                         <input type="hidden" name="TicketId" value="@Model.Id" />
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted">Category</label>
+                            <select id="agentActionsCategorySelect" name="CategoryId" class="form-select form-select-sm" asp-for="CategoryId" asp-items="ViewBag.CategoryList"></select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted">Support Department</label>
+                            <select id="agentActionsDepartmentSelect" name="DepartmentId" class="form-select form-select-sm" asp-items="ViewBag.SupportDepartmentList"></select>
+                        </div>
                         
                         <div class="mb-3">
                             <label class="form-label small fw-bold text-muted">Status</label>
-                            <select name="Status" class="form-select form-select-sm" asp-for="Status">
+                            <select id="agentActionsStatusSelect" name="Status" class="form-select form-select-sm" asp-for="Status">
                                 <option value="Open">Open</option>
                                 <option value="In Progress">In Progress</option>
                                 <option value="Resolved">Resolved</option>
@@ -420,7 +432,7 @@
 
                         <div class="mb-3">
                             <label class="form-label small fw-bold text-muted">Priority</label>
-                            <select name="Priority" class="form-select form-select-sm" asp-for="Priority">
+                            <select id="agentActionsPrioritySelect" name="Priority" class="form-select form-select-sm" asp-for="Priority">
                                 <option value="Low">Low</option>
                                 <option value="Medium">Medium</option>
                                 <option value="High">High</option>
@@ -429,29 +441,91 @@
                         </div>
                         
                         <div class="mb-4">
+                            @{
+                                var supportAgentGroups = ViewBag.SupportAgentGroups as List<StaffDepartmentGroup> ?? new List<StaffDepartmentGroup>();
+                                var adminGroups = ViewBag.AdministratorGroups as List<StaffDepartmentGroup> ?? new List<StaffDepartmentGroup>();
+                                var selectedStaff = supportAgentGroups.SelectMany(g => g.Members)
+                                    .Concat(adminGroups.SelectMany(g => g.Members))
+                                    .FirstOrDefault(m => Model.AssignedAgentId == m.Id);
+                                string initialAssignLabel = selectedStaff?.FullLabel ?? "-- Unassigned --";
+                            }
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <label class="form-label small fw-bold text-muted mb-0">Assign To</label>
                                 <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none small" onclick="autoSelectLeastLoadedAgent()">
                                     <i class="bi bi-lightning-charge-fill text-warning me-1"></i>Least Loaded
                                 </button>
                             </div>
-                            <select id="assignedAgentSelect" name="AssignedAgentId" class="form-select form-select-sm" asp-for="AssignedAgentId">
-                                <option value="">-- Unassigned --</option>
-                                @if (ViewBag.SupportAgents != null)
-                                {
-                                    <optgroup label="Support Agents">
-                                        @foreach (var agent in ViewBag.SupportAgents)
+                            <div class="dropdown w-100" id="assignedAgentDropdown">
+                                <button type="button" id="assignedAgentDropdownBtn" class="form-select form-select-sm text-start text-truncate dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                                    @initialAssignLabel
+                                </button>
+                                <ul class="dropdown-menu w-100 shadow py-1 assigned-agent-menu">
+                                    <li>
+                                        <button type="button" class="dropdown-item py-1 small assigned-agent-option @(Model.AssignedAgentId == null ? "active" : "")" data-agent-id="">
+                                            -- Unassigned --
+                                        </button>
+                                    </li>
+                                    @if (supportAgentGroups.Any())
+                                    {
+                                        <li><hr class="dropdown-divider my-1" /></li>
+                                        <li><h6 class="dropdown-header fw-bold assign-role-agent mb-0 pt-1 pb-1">Support Agents</h6></li>
+                                        @foreach (var deptGroup in supportAgentGroups)
                                         {
-                                            <option value="@agent.Id">@agent.Name</option>
+                                            <li>
+                                                <h6 class="dropdown-header text-primary fw-semibold small ps-3 py-1 mb-0">
+                                                    <i class="bi bi-building me-1"></i>@deptGroup.DepartmentName
+                                                </h6>
+                                            </li>
+                                            @foreach (var agent in deptGroup.Members)
+                                            {
+                                                <li>
+                                                    <button type="button" class="dropdown-item ps-4 py-1 small assigned-agent-option @(Model.AssignedAgentId == agent.Id ? "active" : "")" data-agent-id="@agent.Id">
+                                                        @agent.DisplayName <span class="text-muted">(Load: @agent.LoadPoints pts - @agent.LoadTier)</span>
+                                                    </button>
+                                                </li>
+                                            }
+                                        }
+                                    }
+                                    @if (adminGroups.Any())
+                                    {
+                                        <li><hr class="dropdown-divider my-1" /></li>
+                                        <li><h6 class="dropdown-header fw-bold text-danger mb-0 pt-1 pb-1">System Administrators</h6></li>
+                                        @foreach (var deptGroup in adminGroups)
+                                        {
+                                            <li>
+                                                <h6 class="dropdown-header text-danger fw-semibold small ps-3 py-1 mb-0">
+                                                    <i class="bi bi-shield-lock me-1"></i>@deptGroup.DepartmentName
+                                                </h6>
+                                            </li>
+                                            @foreach (var admin in deptGroup.Members)
+                                            {
+                                                <li>
+                                                    <button type="button" class="dropdown-item ps-4 py-1 small assigned-agent-option @(Model.AssignedAgentId == admin.Id ? "active" : "")" data-agent-id="@admin.Id">
+                                                        @admin.DisplayName <span class="text-muted">(Load: @admin.LoadPoints pts - @admin.LoadTier)</span>
+                                                    </button>
+                                                </li>
+                                            }
+                                        }
+                                    }
+                                </ul>
+                            </div>
+                            <select id="assignedAgentSelect" name="AssignedAgentId" class="d-none">
+                                <option value="">-- Unassigned --</option>
+                                @foreach (var deptGroup in supportAgentGroups)
+                                {
+                                    <optgroup label="Support Agents — @deptGroup.DepartmentName">
+                                        @foreach (var agent in deptGroup.Members)
+                                        {
+                                            <option value="@agent.Id" data-department-id="@agent.DepartmentId" selected="@(Model.AssignedAgentId == agent.Id)">@agent.FullLabel</option>
                                         }
                                     </optgroup>
                                 }
-                                @if (ViewBag.Administrators != null)
+                                @foreach (var deptGroup in adminGroups)
                                 {
-                                    <optgroup label="Administrators">
-                                        @foreach (var admin in ViewBag.Administrators)
+                                    <optgroup label="System Administrators — @deptGroup.DepartmentName">
+                                        @foreach (var admin in deptGroup.Members)
                                         {
-                                            <option value="@admin.Id">@admin.Name</option>
+                                            <option value="@admin.Id" data-department-id="@admin.DepartmentId" selected="@(Model.AssignedAgentId == admin.Id)">@admin.FullLabel</option>
                                         }
                                     </optgroup>
                                 }
@@ -459,7 +533,7 @@
                             <div id="smartRoutingNotice" class="small text-muted mt-1 d-none"></div>
                         </div>
                         
-                        <button type="submit" class="btn btn-success btn-sm w-100 fw-bold shadow-sm">
+                        <button type="submit" id="btnUpdateTicket" class="btn btn-success btn-sm w-100 fw-bold shadow-sm">
                             <i class="bi bi-save me-1"></i> Update Ticket
                         </button>
                     </form>
@@ -571,43 +645,378 @@
             $('#chatThread').append($msgRow);
         }
 
+        const ticketId = @Model.Id;
+        const categoryToDeptMap = @Html.Raw(ViewBag.CategoryDepartmentMapJson ?? "{}");
+
+        function getMaxLoadedCommentId() {
+            let maxId = 0;
+            document.querySelectorAll('#chatThread [data-comment-id]').forEach(function (el) {
+                const parsed = parseInt(el.getAttribute('data-comment-id') || '0', 10);
+                if (!isNaN(parsed) && parsed > maxId) maxId = parsed;
+            });
+            return maxId;
+        }
+
+        function applyLiveTicketState(state) {
+            if (!state) return;
+
+            if (Array.isArray(state.comments)) {
+                state.comments.forEach(appendChatMessage);
+            }
+
+            const statusBadge = document.getElementById('ticketStatusBadge');
+            if (statusBadge && state.status) {
+                statusBadge.textContent = state.status;
+                statusBadge.className = 'badge fs-6 px-3 ' + (
+                    state.status === 'Open' ? 'bg-primary' :
+                    state.status === 'In Progress' ? 'bg-warning' :
+                    state.status === 'Resolved' ? 'bg-success' : 'bg-secondary'
+                );
+            }
+
+            const prioBadge = document.getElementById('ticketPriorityBadge');
+            if (prioBadge && state.priority) {
+                prioBadge.textContent = state.priority;
+                prioBadge.className = 'badge ' + (
+                    state.priority === 'Low' ? 'bg-secondary' :
+                    state.priority === 'Medium' ? 'bg-info' :
+                    state.priority === 'High' ? 'bg-danger' :
+                    state.priority === 'Critical' ? 'bg-critical' : 'bg-secondary'
+                );
+            }
+
+            const deptEl = document.getElementById('ticketSupportDepartment');
+            if (deptEl && state.supportDepartment) {
+                deptEl.textContent = state.supportDepartment;
+            }
+
+            const catEl = document.getElementById('ticketCategoryName');
+            if (catEl && state.categoryName) {
+                catEl.textContent = state.categoryName;
+            }
+
+            const agentNameEl = document.getElementById('ticketAssignedAgentName');
+            if (agentNameEl && state.assignedAgentName) {
+                agentNameEl.textContent = state.assignedAgentName;
+            }
+
+            const resolvedAgentBadge = document.getElementById('ticketAssignedAgentResolvedBadge');
+            const resolvedAgentText = document.getElementById('ticketAssignedAgentResolvedText');
+            const loadAgentBadge = document.getElementById('ticketAssignedAgentLoadBadge');
+            const loadAgentText = document.getElementById('ticketAssignedAgentLoadText');
+            if (resolvedAgentBadge && loadAgentBadge) {
+                if (state.assignedAgentId && state.isResolvedOrClosed) {
+                    const isClosedOnly = state.status === 'Closed';
+                    if (resolvedAgentText) {
+                        resolvedAgentText.textContent = isClosedOnly ? '0 pts (Closed)' : '0 pts (Resolved)';
+                    }
+                    resolvedAgentBadge.title = isClosedOnly
+                        ? 'Ticket is closed - no active workload points attributed'
+                        : 'Ticket is resolved - no active workload points attributed';
+                    resolvedAgentBadge.classList.remove('d-none');
+                    loadAgentBadge.classList.add('d-none');
+                } else {
+                    resolvedAgentBadge.classList.add('d-none');
+                    if (state.assignedAgentId && typeof state.assignedAgentLoad === 'number') {
+                        const curLoad = state.assignedAgentLoad;
+                        const loadCls = curLoad <= 3
+                            ? 'bg-success-subtle text-success border-success-subtle'
+                            : (curLoad <= 6 ? 'bg-warning-subtle text-warning border-warning-subtle' : 'bg-danger-subtle text-danger border-danger-subtle');
+                        loadAgentBadge.className = 'badge ' + loadCls + ' border rounded-pill small';
+                        if (loadAgentText) loadAgentText.textContent = 'Active Load: ' + curLoad + ' pts';
+                        loadAgentBadge.classList.remove('d-none');
+                    } else {
+                        loadAgentBadge.classList.add('d-none');
+                    }
+                }
+            }
+
+            const slaDueText = document.getElementById('ticketSlaDueDateText');
+            const slaBadgeWrapper = document.getElementById('ticketSlaBadgeWrapper');
+            if (slaDueText && state.dueDateText) {
+                slaDueText.textContent = state.dueDateText;
+            }
+            if (slaBadgeWrapper && state.slaBadge) {
+                const badgeEl = document.createElement('span');
+                badgeEl.className = 'badge ' + state.slaBadge.cssClass + ' shadow-sm mt-1';
+                badgeEl.title = state.slaBadge.tooltip || '';
+                const iconEl = document.createElement('i');
+                iconEl.className = 'bi ' + state.slaBadge.iconClass + ' me-1';
+                badgeEl.append(iconEl, document.createTextNode(state.slaBadge.text || ''));
+                slaBadgeWrapper.replaceChildren(badgeEl);
+            }
+
+            const resolvedRow = document.getElementById('ticketResolvedRow');
+            const resolvedAtText = document.getElementById('ticketResolvedAtText');
+            if (resolvedRow && resolvedAtText) {
+                if (state.isResolvedOrClosed && state.resolvedAtText) {
+                    resolvedAtText.textContent = state.resolvedAtText;
+                    resolvedRow.classList.remove('d-none');
+                } else {
+                    resolvedRow.classList.add('d-none');
+                }
+            }
+
+            const closedRow = document.getElementById('ticketClosedRow');
+            const closedAtText = document.getElementById('ticketClosedAtText');
+            if (closedRow && closedAtText) {
+                if (state.closedAtText) {
+                    closedAtText.textContent = state.closedAtText;
+                    closedRow.classList.remove('d-none');
+                } else {
+                    closedRow.classList.add('d-none');
+                }
+            }
+
+            const csatRow = document.getElementById('ticketCsatRow');
+            const csatStars = document.getElementById('ticketCsatStars');
+            const csatVal = document.getElementById('ticketCsatRatingValue');
+            const csatQuote = document.getElementById('ticketCsatFeedbackQuote');
+            if (csatRow && csatStars && csatVal) {
+                if (state.satisfactionRating) {
+                    csatStars.replaceChildren();
+                    for (let s = 1; s <= 5; s++) {
+                        const star = document.createElement('i');
+                        star.className = 'bi ' + (s <= state.satisfactionRating ? 'bi-star-fill text-warning' : 'bi-star text-muted');
+                        csatStars.appendChild(star);
+                    }
+                    csatVal.textContent = state.satisfactionRating + ' / 5';
+                    if (csatQuote) {
+                        if (state.feedbackComment) {
+                            csatQuote.textContent = '"' + state.feedbackComment + '"';
+                            csatQuote.classList.remove('d-none');
+                        } else {
+                            csatQuote.classList.add('d-none');
+                        }
+                    }
+                    csatRow.classList.remove('d-none');
+                } else {
+                    csatRow.classList.add('d-none');
+                }
+            }
+
+            const discussionCard = document.getElementById('discussionCard');
+            const lockedPanel = document.getElementById('replyLockedPanel');
+            const activePanel = document.getElementById('replyActivePanel');
+            const lockedMsg = document.getElementById('ticketLockedMessage');
+            if (lockedPanel && activePanel) {
+                if (state.isResolvedOrClosed) {
+                    lockedPanel.classList.remove('d-none');
+                    activePanel.classList.add('d-none');
+                    if (discussionCard) discussionCard.classList.add('opacity-75');
+                    if (lockedMsg) lockedMsg.textContent = 'This ticket is ' + (state.status || 'closed').toLowerCase() + ' and locked for new replies.';
+                } else {
+                    lockedPanel.classList.add('d-none');
+                    activePanel.classList.remove('d-none');
+                    if (discussionCard) discussionCard.classList.remove('opacity-75');
+                }
+            }
+
+            const csatActionCard = document.getElementById('csatActionCard');
+            const csatCardTitle = document.getElementById('csatCardTitle');
+            const csatCardSubtitle = document.getElementById('csatCardSubtitle');
+            if (csatActionCard) {
+                if (state.status === 'Closed') {
+                    csatActionCard.classList.add('d-none');
+                } else {
+                    csatActionCard.classList.remove('d-none');
+                    const isResolvedState = state.status === 'Resolved';
+                    if (csatCardTitle) {
+                        const titleIcon = document.createElement('i');
+                        titleIcon.className = 'bi bi-star-half me-2';
+                        csatCardTitle.replaceChildren(titleIcon, document.createTextNode(isResolvedState ? 'Confirm Resolution & Feedback' : 'Close Ticket'));
+                    }
+                    if (csatCardSubtitle) {
+                        csatCardSubtitle.textContent = isResolvedState
+                            ? 'If your issue is resolved, close the ticket and optionally share a CSAT rating.'
+                            : 'No longer need assistance or issue fixed? You can close this ticket with or without rating feedback.';
+                    }
+                    const resolvedGroup = document.getElementById('markAsResolvedGroup');
+                    const resolvedCheck = document.getElementById('markAsResolvedCheck');
+                    if (resolvedGroup) {
+                        resolvedGroup.classList.toggle('d-none', isResolvedState);
+                    }
+                    if (resolvedCheck) {
+                        resolvedCheck.checked = false;
+                    }
+                }
+                const ratingSelect = document.getElementById('csatRatingSelect');
+                const feedbackInput = document.getElementById('csatFeedbackComment');
+                if (state.status === 'Closed') {
+                    if (ratingSelect) ratingSelect.value = '';
+                    if (feedbackInput) feedbackInput.value = '';
+                }
+            }
+
+            if (state.categoryId) $('#agentActionsCategorySelect').val(String(state.categoryId));
+            if (state.supportDepartmentId) $('#agentActionsDepartmentSelect').val(String(state.supportDepartmentId));
+            if (state.status) $('#agentActionsStatusSelect').val(state.status);
+            if (state.priority) $('#agentActionsPrioritySelect').val(state.priority);
+            $('#assignedAgentSelect').val(state.assignedAgentId ? String(state.assignedAgentId) : '');
+            syncAssignedAgentDropdownUI();
+        }
+
+        function syncAssignedAgentDropdownUI() {
+            const selectEl = document.getElementById('assignedAgentSelect');
+            const btnEl = document.getElementById('assignedAgentDropdownBtn');
+            if (!selectEl || !btnEl) return;
+
+            const selectedVal = selectEl.value || '';
+            const selectedOption = selectEl.selectedIndex >= 0 ? selectEl.options[selectEl.selectedIndex] : null;
+            btnEl.textContent = selectedOption ? selectedOption.textContent : '-- Unassigned --';
+
+            document.querySelectorAll('#assignedAgentDropdown .assigned-agent-option').forEach(function (item) {
+                item.classList.toggle('active', (item.getAttribute('data-agent-id') || '') === selectedVal);
+            });
+        }
+
+        function syncTicketState() {
+            const afterId = getMaxLoadedCommentId();
+            $.ajax({
+                url: '/Tickets/GetTicketLiveState/' + ticketId,
+                type: 'GET',
+                data: { afterCommentId: afterId },
+                success: function (state) {
+                    applyLiveTicketState(state);
+                }
+            });
+        }
+
         $(document).ready(function () {
-            window.currentTicketRoomId = @Model.Id;
-            if (window.helpdeskHubConnection) {
-                window.helpdeskHubConnection.on('ReceiveComment', function (res) {
-                    if (res && res.ticketId === @Model.Id) {
+            syncAssignedAgentDropdownUI();
+
+            window.registerTicketViewCallbacks({
+                ticketId: ticketId,
+                onComment: function (res) {
+                    if (res && res.ticketId === ticketId) {
                         appendChatMessage(res);
                     }
-                });
-
-                window.helpdeskHubConnection.on('ReceiveTicketUpdate', function (upd) {
-                    if (!upd || upd.ticketId !== @Model.Id) return;
-                    const badge = document.getElementById('ticketStatusBadge');
-                    if (badge && upd.status) {
-                        badge.textContent = upd.status;
-                        badge.className = 'badge fs-6 px-3 ' + (
-                            upd.status === 'Open' ? 'bg-primary' :
-                            upd.status === 'In Progress' ? 'bg-warning' :
-                            upd.status === 'Resolved' ? 'bg-success' : 'bg-secondary'
-                        );
+                },
+                onUpdate: function (upd) {
+                    if (upd && upd.ticketId === ticketId) {
+                        syncTicketState();
                     }
-                    const prioBadge = document.getElementById('ticketPriorityBadge');
-                    if (prioBadge && upd.priority) {
-                        prioBadge.textContent = upd.priority;
-                        prioBadge.className = 'badge ' + (
-                            upd.priority === 'Low' ? 'bg-secondary' :
-                            upd.priority === 'Medium' ? 'bg-info' :
-                            upd.priority === 'High' ? 'bg-danger' :
-                            upd.priority === 'Critical' ? 'bg-critical' : 'bg-secondary'
-                        );
-                    }
-                });
+                },
+                onSynced: function () {
+                    syncTicketState();
+                }
+            });
 
-                window.joinTicketHubGroup(@Model.Id);
-            }
+            $('#closeTicketForm').on('submit', function (e) {
+                e.preventDefault();
+                const form = this;
+                const $btn = $('#btnCloseWithFeedback');
+                const origHtml = $btn.html();
+                $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Closing...');
+
+                fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new FormData(form)
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    $btn.prop('disabled', false).html(origHtml);
+                    if (res && res.success) {
+                        syncTicketState();
+                        if (window.showLiveToast) {
+                            window.showLiveToast('Ticket Closed', res.message || 'Ticket closed successfully.', 'success', ticketId);
+                        }
+                    } else if (res && res.message) {
+                        alert(res.message);
+                    }
+                })
+                .catch(function () {
+                    $btn.prop('disabled', false).html(origHtml);
+                    alert('Error closing ticket.');
+                });
+            });
+
+            $('#assignedAgentDropdown').on('click', '.assigned-agent-option', function () {
+                const agentVal = $(this).attr('data-agent-id') || '';
+                $('#assignedAgentSelect').val(agentVal).trigger('change');
+                syncAssignedAgentDropdownUI();
+            });
+
+            $('#reopenTicketForm').on('submit', function (e) {
+                e.preventDefault();
+                const form = this;
+                const $btn = $('#btnReopenTicket');
+                const origHtml = $btn.html();
+                $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Reopening...');
+
+                fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new FormData(form)
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    $btn.prop('disabled', false).html(origHtml);
+                    if (res && res.success) {
+                        syncTicketState();
+                        if (window.showLiveToast) {
+                            window.showLiveToast('Ticket Reopened', res.message || 'Ticket reopened.', 'warning', ticketId);
+                        }
+                    }
+                })
+                .catch(function () {
+                    $btn.prop('disabled', false).html(origHtml);
+                    alert('Error reopening ticket.');
+                });
+            });
+
+            $('#agentActionsCategorySelect').on('change', function () {
+                const catId = $(this).val();
+                if (catId && categoryToDeptMap[catId]) {
+                    $('#agentActionsDepartmentSelect').val(String(categoryToDeptMap[catId]));
+                    autoSelectLeastLoadedAgent();
+                }
+            });
+
+            $('#agentActionsDepartmentSelect').on('change', function () {
+                autoSelectLeastLoadedAgent();
+            });
+
+            $('#assignedAgentSelect').on('change', function () {
+                const deptId = $(this).find('option:selected').data('department-id');
+                if (deptId) {
+                    $('#agentActionsDepartmentSelect').val(String(deptId));
+                }
+                $('#smartRoutingNotice').addClass('d-none');
+            });
+
+            $('#agentActionsForm').on('submit', function (e) {
+                e.preventDefault();
+                const form = this;
+                const $btn = $('#btnUpdateTicket');
+                const origHtml = $btn.html();
+                $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Updating...');
+
+                fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    body: new FormData(form)
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    $btn.prop('disabled', false).html(origHtml);
+                    if (res && res.success) {
+                        $('#smartRoutingNotice').addClass('d-none');
+                        syncTicketState();
+                        if (window.showLiveToast) {
+                            window.showLiveToast('Ticket Updated', res.message || 'Ticket properties updated.', 'info', ticketId);
+                        }
+                    }
+                })
+                .catch(function () {
+                    $btn.prop('disabled', false).html(origHtml);
+                    alert('Error updating ticket.');
+                });
+            });
         });
 
-        function sendReply(ticketId) {
+        function sendReply(targetTicketId) {
             var text = $('#commentText').val();
             var files = $('#replyFiles')[0].files;
 
@@ -617,11 +1026,12 @@
             $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Sending...');
 
             var formData = new FormData();
-            formData.append('ticketId', ticketId);
+            formData.append('ticketId', targetTicketId);
             formData.append('text', text);
             formData.append('isInternal', $('#isInternalNote').is(':checked'));
 
-            var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+            var tokenInput = document.querySelector('#replyActivePanel input[name="__RequestVerificationToken"]')
+                || document.querySelector('input[name="__RequestVerificationToken"]');
             if (tokenInput) {
                 formData.append('__RequestVerificationToken', tokenInput.value);
             }
@@ -642,7 +1052,6 @@
                         $('#commentText').val('');
                         $('#replyFiles').val('');
                         $('#fileChosenLabel').text('No file chosen');
-
                     } else {
                         alert(res.message);
                     }
@@ -659,16 +1068,25 @@
             const $notice = $('#smartRoutingNotice');
             $notice.removeClass('d-none').html('<span class="spinner-border spinner-border-sm me-1"></span> Calculating least loaded agent...');
 
+            const categoryId = $('#agentActionsCategorySelect').val() || '@Model.CategoryId';
+            const departmentId = $('#agentActionsDepartmentSelect').val() || '';
+
             $.ajax({
                 url: '/Tickets/GetLeastLoadedAgent',
                 type: 'GET',
-                data: { categoryId: '@Model.CategoryId' },
+                data: { categoryId: categoryId, departmentId: departmentId },
                 success: function (res) {
                     if (res && res.success && res.agentId) {
-                        $('#assignedAgentSelect').val(res.agentId);
-                        $notice.removeClass('d-none').html(
-                            `<i class="bi bi-check-circle-fill text-success me-1"></i> Auto-selected: <strong>${res.agentName}</strong> (${res.workload} pts load)`
-                        );
+                        $('#assignedAgentSelect').val(String(res.agentId));
+                        syncAssignedAgentDropdownUI();
+                        if (res.departmentId) {
+                            $('#agentActionsDepartmentSelect').val(String(res.departmentId));
+                        }
+                        $notice.empty().removeClass('d-none');
+                        $notice.append($('<i>').addClass('bi bi-check-circle-fill text-success me-1'));
+                        $notice.append(document.createTextNode(' Auto-selected: '));
+                        $notice.append($('<strong>').text(res.agentName));
+                        $notice.append(document.createTextNode(` (${res.departmentName} • ${res.workload} pts)`));
                     } else {
                         $notice.removeClass('d-none').html('<span class="text-danger">No available agents found.</span>');
                     }

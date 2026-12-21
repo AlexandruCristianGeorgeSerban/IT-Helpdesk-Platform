@@ -47,57 +47,6 @@
     var profilePicUrl = hasProfilePic ? Model.ProfilePicturePath : Url.Content("~/images/person-circle.svg");
 }
 
-<style>
-    .avatar-wrapper {
-        position: relative;
-        width: 120px;
-        height: 120px;
-        margin: 0 auto;
-        border-radius: 50%;
-        overflow: hidden;
-        background-color: var(--bs-secondary-bg);
-        border: 2px solid var(--bs-border-color);
-        box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
-    }
-
-    .avatar-image {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-    }
-
-        .avatar-image.default-svg {
-            filter: brightness(0) invert(0.6);
-            padding: 10px;
-        }
-
-    .avatar-overlay {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        background-color: rgba(0, 0, 0, 0.65);
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        align-items: center;
-        color: white;
-        opacity: 0;
-        transition: opacity 0.3s ease;
-        cursor: pointer;
-    }
-
-    .avatar-wrapper:hover .avatar-overlay {
-        opacity: 1;
-    }
-    
-    .form-control[readonly] {
-        background-color: var(--bs-tertiary-bg);
-        opacity: 1;
-    }
-</style>
-
 <div class="container main-container mt-4">
     <h2 class="mb-4 text-body"><i class="bi bi-person text-secondary me-2"></i>My Profile</h2>
 
@@ -131,7 +80,7 @@
                         <span class="badge bg-primary rounded-pill">@activeTicketsCount</span>
                     </div>
                     <div class="d-flex justify-content-between align-items-center mb-4">
-                        <span class="text-body-secondary">Resolved Tickets</span>
+                        <span class="text-body-secondary">Resolved &amp; Closed Tickets</span>
                         <span class="badge bg-secondary rounded-pill">@completedTicketsCount</span>
                     </div>
 

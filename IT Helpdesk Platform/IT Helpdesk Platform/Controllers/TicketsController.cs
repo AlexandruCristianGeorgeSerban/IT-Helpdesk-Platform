@@ -1,3 +1,4 @@
+using System.Text.Json;
 using IT_Helpdesk_Platform.Hubs;
 using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services;
@@ -28,6 +29,7 @@ namespace IT_Helpdesk_Platform.Controllers
 
         private readonly ITicketService _ticketService;
         private readonly ICategoryService _categoryService;
+        private readonly IDepartmentService _departmentService;
         private readonly UserManager<User> _userManager;
         private readonly IRecommendationService _recommendationService;
         private readonly ITicketPredictionService _predictionService;
@@ -37,6 +39,7 @@ namespace IT_Helpdesk_Platform.Controllers
         public TicketsController(
             ITicketService ticketService,
             ICategoryService categoryService,
+            IDepartmentService departmentService,
             UserManager<User> userManager,
             IRecommendationService recommendationService,
             ITicketPredictionService predictionService,
@@ -45,6 +48,7 @@ namespace IT_Helpdesk_Platform.Controllers
         {
             _ticketService = ticketService;
             _categoryService = categoryService;
+            _departmentService = departmentService;
             _userManager = userManager;
             _recommendationService = recommendationService;
             _predictionService = predictionService;
@@ -198,7 +202,7 @@ namespace IT_Helpdesk_Platform.Controllers
         [HttpGet]
         public async Task<IActionResult> SubmitTicket()
         {
-            await PopulateDropdownsAsync();
+            await PopulateCategoryAndDepartmentAsync();
             return View(new SubmitTicketViewModel());
         }
 
@@ -255,7 +259,7 @@ namespace IT_Helpdesk_Platform.Controllers
                 catch (InvalidOperationException ex)
                 {
                     ModelState.AddModelError(string.Empty, ex.Message);
-                    await PopulateDropdownsAsync();
+                    await PopulateCategoryAndDepartmentAsync(model.CategoryId, model.DepartmentId);
                     return View(model);
                 }
 
@@ -272,7 +276,7 @@ namespace IT_Helpdesk_Platform.Controllers
                     RequesterId = currentUser?.Id ?? 0
                 };
 
-                await _ticketService.CreateTicketAsync(ticket, isUserSubmission: true);
+                await _ticketService.CreateTicketAsync(ticket, isUserSubmission: true, targetDepartmentId: model.DepartmentId);
 
                 await _ticketService.ProcessAttachmentsAsync(ticket.Id, Request.Form.Files);
 
@@ -281,12 +285,13 @@ namespace IT_Helpdesk_Platform.Controllers
                     $"New Ticket #{ticket.Id}",
                     $"{ticket.Title} ({ticket.Priority} priority)",
                     "info",
-                    notifyStaffAlerts: true,
+                    notifyAdminAndUnassigned: true,
                     excludeUserId: currentUser?.Id);
 
-                return RedirectToAction(nameof(MyTickets));
+                TempData["SuccessMessage"] = $"Ticket #{ticket.Id} submitted and assigned successfully.";
+                return RedirectToAction(nameof(ViewTicket), new { id = ticket.Id });
             }
-            await PopulateDropdownsAsync();
+            await PopulateCategoryAndDepartmentAsync(model.CategoryId, model.DepartmentId);
             return View(model);
         }
 
@@ -306,9 +311,9 @@ namespace IT_Helpdesk_Platform.Controllers
 
         [HttpGet]
         [Authorize(Roles = "Admin, Agent")]
-        public async Task<JsonResult> GetLeastLoadedAgent(int? categoryId)
+        public async Task<JsonResult> GetLeastLoadedAgent(int? categoryId, int? departmentId = null)
         {
-            var agent = await _ticketService.GetLeastLoadedAgentAsync(categoryId);
+            var agent = await _ticketService.GetLeastLoadedAgentAsync(categoryId, departmentId);
             if (agent == null) return Json(new { success = false });
 
             int workload = await _ticketService.CalculateAgentWorkloadScoreAsync(agent.Id);
@@ -317,6 +322,8 @@ namespace IT_Helpdesk_Platform.Controllers
                 success = true,
                 agentId = agent.Id,
                 agentName = $"{agent.FirstName} {agent.LastName}",
+                departmentId = agent.DepartmentId,
+                departmentName = agent.Department?.Name ?? "Support",
                 workload = workload
             });
         }
@@ -376,44 +383,46 @@ namespace IT_Helpdesk_Platform.Controllers
                 return RedirectToAction("UserDashboard", "Home");
             }
 
-            var supportStaff = await _ticketService.GetSupportStaffAsync();
+            var supportStaff = (await _ticketService.GetSupportStaffAsync()).ToList();
             var workloads = await _ticketService.GetStaffWorkloadScoresAsync();
 
-            var agentsList = supportStaff
-                .Where(u => string.Equals(u.Role, "Agent", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(u => workloads.GetValueOrDefault(u.Id, 0))
-                .Select(u =>
-                {
-                    int load = workloads.GetValueOrDefault(u.Id, 0);
-                    string tier = load <= 3 ? "Low" : (load <= 6 ? "Medium" : "High");
-                    return new
+            static List<StaffDepartmentGroup> BuildRoleGroups(
+                IEnumerable<User> users,
+                string roleName,
+                string defaultDepartment,
+                Dictionary<int, int> scores)
+            {
+                return users
+                    .Where(u => string.Equals(u.Role, roleName, StringComparison.OrdinalIgnoreCase))
+                    .Select(u =>
                     {
-                        Id = u.Id,
-                        Name = $"{u.FirstName} {u.LastName} (Load: {load} pts - {tier})"
-                    };
-                }).ToList();
+                        int load = scores.GetValueOrDefault(u.Id, 0);
+                        string tier = load <= 3 ? "Low" : (load <= 6 ? "Medium" : "High");
+                        string deptName = u.Department?.Name ?? defaultDepartment;
+                        string fullName = $"{u.FirstName} {u.LastName}".Trim();
+                        return new StaffMemberOption(u.Id, u.DepartmentId, deptName, fullName, load, tier);
+                    })
+                    .GroupBy(m => m.DepartmentName, StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => new StaffDepartmentGroup(
+                        g.Key,
+                        g.OrderBy(m => m.LoadPoints).ThenBy(m => m.DisplayName, StringComparer.OrdinalIgnoreCase).ToList()))
+                    .ToList();
+            }
 
-            var adminsList = supportStaff
-                .Where(u => string.Equals(u.Role, "Admin", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(u => workloads.GetValueOrDefault(u.Id, 0))
-                .Select(u =>
-                {
-                    int load = workloads.GetValueOrDefault(u.Id, 0);
-                    string tier = load <= 3 ? "Low" : (load <= 6 ? "Medium" : "High");
-                    return new
-                    {
-                        Id = u.Id,
-                        Name = $"{u.FirstName} {u.LastName} (Load: {load} pts - {tier})"
-                    };
-                }).ToList();
+            ViewBag.SupportAgentGroups = BuildRoleGroups(supportStaff, "Agent", "Support", workloads);
+            ViewBag.AdministratorGroups = BuildRoleGroups(supportStaff, "Admin", "Administration", workloads);
 
-            ViewBag.SupportAgents = agentsList;
-            ViewBag.Administrators = adminsList;
             ViewBag.StaffWorkloads = workloads;
             if (ticket.AssignedAgentId.HasValue)
             {
                 ViewBag.CurrentAgentLoad = workloads.GetValueOrDefault(ticket.AssignedAgentId.Value, 0);
             }
+
+            var supportDepts = await GetSupportDepartmentsAsync();
+            var (resolvedDeptId, resolvedDeptName) = ResolveSupportDepartment(ticket, supportDepts);
+            await PopulateCategoryAndDepartmentAsync(ticket.CategoryId, resolvedDeptId);
+            ViewBag.CurrentSupportDepartment = resolvedDeptName;
 
             bool isStaff = currentUser?.Role == "Admin" || currentUser?.Role == "Agent";
             if (!isStaff && ticket.Comments != null)
@@ -427,6 +436,65 @@ namespace IT_Helpdesk_Platform.Controllers
             ViewBag.SimilarTickets = await _recommendationService.GetSimilarResolvedTicketsAsync(id, topK: 3, requesterId: requesterFilter);
 
             return View(ticket);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> GetTicketLiveState(int id, int? afterCommentId = null)
+        {
+            var ticket = await _ticketService.GetTicketDetailsAsync(id);
+            if (ticket == null) return NotFound();
+
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser == null) return Challenge();
+
+            bool isStaff = currentUser.Role == "Admin" || currentUser.Role == "Agent";
+            if (!isStaff && ticket.RequesterId != currentUser.Id)
+            {
+                return Forbid();
+            }
+
+            var supportDepts = await GetSupportDepartmentsAsync();
+            var (resolvedDeptId, resolvedDeptName) = ResolveSupportDepartment(ticket, supportDepts);
+            var slaBadge = SlaStatusHelper.GetBadgeInfo(ticket);
+
+            int? assignedAgentLoad = null;
+            if (isStaff && ticket.AssignedAgentId.HasValue)
+            {
+                assignedAgentLoad = await _ticketService.CalculateAgentWorkloadScoreAsync(ticket.AssignedAgentId.Value);
+            }
+
+            var missedComments = (ticket.Comments ?? Enumerable.Empty<Comment>())
+                .Where(c => (isStaff || !c.IsInternal) && (!afterCommentId.HasValue || c.Id > afterCommentId.Value))
+                .OrderBy(c => c.CreatedAt)
+                .Select(c => BuildCommentPayload(c, c.User, MapAttachmentDtos(c.Attachments)))
+                .ToList();
+
+            bool isResolvedOrClosed = string.Equals(ticket.Status, "Resolved", StringComparison.OrdinalIgnoreCase) ||
+                                      string.Equals(ticket.Status, "Closed", StringComparison.OrdinalIgnoreCase);
+
+            return Json(new
+            {
+                ticketId = ticket.Id,
+                status = ticket.Status ?? "Open",
+                priority = ticket.Priority ?? "Medium",
+                isResolvedOrClosed,
+                categoryId = ticket.CategoryId,
+                categoryName = ticket.Category?.Name ?? "N/A",
+                supportDepartmentId = resolvedDeptId,
+                supportDepartment = resolvedDeptName,
+                assignedAgentId = ticket.AssignedAgentId,
+                assignedAgentName = ticket.AssignedAgent != null
+                    ? $"{ticket.AssignedAgent.FirstName} {ticket.AssignedAgent.LastName}"
+                    : "Unassigned",
+                assignedAgentLoad,
+                dueDateText = ticket.DueDate?.ToString("MMM dd, yyyy, HH:mm"),
+                resolvedAtText = ticket.ResolvedAt?.ToString("MMM dd, yyyy, HH:mm"),
+                closedAtText = ticket.ClosedAt?.ToString("MMM dd, yyyy, HH:mm"),
+                satisfactionRating = ticket.SatisfactionRating,
+                feedbackComment = ticket.FeedbackComment,
+                slaBadge,
+                comments = missedComments
+            });
         }
 
         [HttpPost]
@@ -495,39 +563,9 @@ namespace IT_Helpdesk_Platform.Controllers
                 ? await _ticketService.ProcessAttachmentsAsync(ticketId, files, comment.Id)
                 : new List<Attachment>();
 
-            var attachmentDtos = uploadedAttachments.Select(a => new
-            {
-                id = a.Id,
-                fileName = a.FileName,
-                url = Url.Action("DownloadAttachment", "Tickets", new { id = a.Id }) ?? $"/Tickets/DownloadAttachment/{a.Id}",
-                isImage = TicketService.IsImageFile(a.FileName)
-            }).ToList();
+            var attachmentDtos = MapAttachmentDtos(uploadedAttachments);
 
-            string validProfilePic = "";
-            if (!string.IsNullOrEmpty(user.ProfilePicturePath))
-            {
-                var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
-                string picPath = Path.Combine(webRoot, user.ProfilePicturePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
-                if (System.IO.File.Exists(picPath))
-                {
-                    validProfilePic = user.ProfilePicturePath;
-                }
-            }
-
-            var payload = new
-            {
-                success = true,
-                commentId = comment.Id,
-                ticketId = ticketId,
-                userName = $"{(user.FirstName ?? "")} {(user.LastName ?? "")}".Trim(),
-                date = comment.CreatedAt.ToString("MMM dd, yyyy, HH:mm"),
-                text = comment.Text ?? "",
-                role = user.Role ?? "User",
-                isInternal = finalIsInternal,
-                profilePic = validProfilePic,
-                isOwn = true,
-                attachments = attachmentDtos
-            };
+            var payload = BuildCommentPayload(comment, user, attachmentDtos);
 
             if (finalIsInternal)
             {
@@ -539,13 +577,15 @@ namespace IT_Helpdesk_Platform.Controllers
                 await _hubContext.Clients.Groups(TicketHub.PublicGroupName(ticketId), TicketHub.StaffGroupName(ticketId))
                     .SendAsync("ReceiveComment", payload);
 
-                var preview = payload.text.Length > 80 ? payload.text[..80] + "..." : payload.text;
+                string textPreview = comment.Text ?? "";
+                string userDisplay = $"{(user.FirstName ?? "")} {(user.LastName ?? "")}".Trim();
+                var preview = textPreview.Length > 80 ? textPreview[..80] + "..." : textPreview;
                 await NotifyTicketPartiesAsync(
                     ticket,
                     $"New Reply on #{ticketId}",
-                    $"{payload.userName}: {preview}",
+                    $"{userDisplay}: {preview}",
                     "primary",
-                    notifyStaffAlerts: false,
+                    notifyAdminAndUnassigned: false,
                     excludeUserId: user.Id);
             }
 
@@ -554,7 +594,7 @@ namespace IT_Helpdesk_Platform.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> CloseWithFeedback(int ticketId, int? satisfactionRating, string? feedbackComment)
+        public async Task<IActionResult> CloseWithFeedback(int ticketId, int? satisfactionRating, string? feedbackComment, bool markAsResolved = false)
         {
             var ticket = await _ticketService.GetTicketDetailsAsync(ticketId);
             if (ticket == null) return NotFound();
@@ -562,19 +602,17 @@ namespace IT_Helpdesk_Platform.Controllers
             var user = await _userManager.GetUserAsync(User);
             if (user == null) return Challenge();
 
-            if (ticket.RequesterId != user.Id && user.Role != "Admin")
+            if (ticket.RequesterId != user.Id)
             {
                 return Forbid();
             }
 
-            if (!string.Equals(ticket.Status, "Resolved", StringComparison.OrdinalIgnoreCase) && user.Role != "Admin")
-            {
-                TempData["ErrorMessage"] = "Only resolved tickets can be confirmed and closed with CSAT feedback.";
-                return RedirectToAction("ViewTicket", new { id = ticketId });
-            }
-
             if (satisfactionRating.HasValue && (satisfactionRating.Value < 1 || satisfactionRating.Value > 5))
             {
+                if (IsAjaxRequest())
+                {
+                    return Json(new { success = false, message = "Satisfaction rating must be between 1 and 5 stars." });
+                }
                 TempData["ErrorMessage"] = "Satisfaction rating must be between 1 and 5 stars.";
                 return RedirectToAction("ViewTicket", new { id = ticketId });
             }
@@ -583,27 +621,46 @@ namespace IT_Helpdesk_Platform.Controllers
             DateTime? prevResolvedAt = ticket.ResolvedAt;
             DateTime? prevClosedAt = ticket.ClosedAt;
 
-            _ticketService.ApplyStatusTransition(ticket, "Closed", prevStatus, prevResolvedAt, prevClosedAt);
-            if (satisfactionRating.HasValue)
+            if (markAsResolved && !prevResolvedAt.HasValue)
             {
-                ticket.SatisfactionRating = satisfactionRating.Value;
+                _ticketService.ApplyStatusTransition(ticket, "Resolved", prevStatus, prevResolvedAt, prevClosedAt);
+                prevStatus = ticket.Status;
+                prevResolvedAt = ticket.ResolvedAt;
             }
+
+            _ticketService.ApplyStatusTransition(ticket, "Closed", prevStatus, prevResolvedAt, prevClosedAt);
+            ticket.SatisfactionRating = satisfactionRating;
             ticket.FeedbackComment = string.IsNullOrWhiteSpace(feedbackComment) ? null : feedbackComment.Trim();
 
             ClearTicketNavigationProperties(ticket);
             await _ticketService.UpdateTicketAsync(ticket);
 
             await BroadcastTicketUpdateAsync(ticket);
+            string notifyMessage = ticket.ResolvedAt.HasValue
+                ? (satisfactionRating.HasValue
+                    ? $"Requester marked ticket resolved & closed (CSAT: {satisfactionRating}/5)."
+                    : "Requester marked ticket as resolved and closed it.")
+                : (satisfactionRating.HasValue
+                    ? $"Requester closed ticket (CSAT: {satisfactionRating}/5)."
+                    : "Requester closed the ticket.");
+
             await NotifyTicketPartiesAsync(
                 ticket,
                 $"Ticket #{ticket.Id} Closed",
-                satisfactionRating.HasValue
-                    ? $"Requester confirmed resolution (CSAT: {satisfactionRating}/5)."
-                    : "Requester confirmed resolution and closed the ticket.",
+                notifyMessage,
                 "success",
                 excludeUserId: user.Id);
 
-            TempData["SuccessMessage"] = "Ticket closed. Thank you for your feedback!";
+            string successMsg = satisfactionRating.HasValue
+                ? "Ticket closed. Thank you for your feedback!"
+                : "Ticket closed successfully.";
+
+            if (IsAjaxRequest())
+            {
+                return Json(new { success = true, ticketId = ticket.Id, status = ticket.Status, message = successMsg });
+            }
+
+            TempData["SuccessMessage"] = successMsg;
             return RedirectToAction("ViewTicket", new { id = ticketId });
         }
 
@@ -635,23 +692,33 @@ namespace IT_Helpdesk_Platform.Controllers
                 $"Ticket #{ticket.Id} Reopened",
                 $"Ticket status reverted to {targetStatus}.",
                 "warning",
-                notifyStaffAlerts: true,
+                notifyAdminAndUnassigned: true,
                 excludeUserId: user.Id);
 
-            TempData["SuccessMessage"] = $"Ticket reopened ({targetStatus}).";
+            string successMsg = $"Ticket reopened ({targetStatus}).";
+            if (IsAjaxRequest())
+            {
+                return Json(new { success = true, ticketId = ticket.Id, status = ticket.Status, message = successMsg });
+            }
+
+            TempData["SuccessMessage"] = successMsg;
             return RedirectToAction("ViewTicket", new { id = ticketId });
         }
 
         [HttpPost]
         [Authorize(Roles = "Admin, Agent")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateTicketStatus(int TicketId, string Status, string Priority, int? AssignedAgentId)
+        public async Task<IActionResult> UpdateTicketStatus(int TicketId, string Status, string Priority, int? AssignedAgentId, int? CategoryId = null, int? DepartmentId = null)
         {
             var ticket = await _ticketService.GetTicketDetailsAsync(TicketId);
             if (ticket == null) return NotFound();
 
             if (!ValidStatuses.Contains(Status ?? "") || !ValidPriorities.Contains(Priority ?? ""))
             {
+                if (IsAjaxRequest())
+                {
+                    return Json(new { success = false, message = "Invalid status or priority value." });
+                }
                 TempData["ErrorMessage"] = "Invalid status or priority value.";
                 return RedirectToAction("ViewTicket", new { id = TicketId });
             }
@@ -662,8 +729,25 @@ namespace IT_Helpdesk_Platform.Controllers
             DateTime? previousResolvedAt = ticket.ResolvedAt;
             DateTime? previousClosedAt = ticket.ClosedAt;
 
+            if (CategoryId.HasValue && CategoryId.Value > 0)
+            {
+                ticket.CategoryId = CategoryId.Value;
+            }
+
+            var supportDepts = await GetSupportDepartmentsAsync();
+            var (prevDeptId, _) = ResolveSupportDepartment(ticket, supportDepts);
+
             ticket.Priority = Priority;
-            ticket.AssignedAgentId = AssignedAgentId;
+            if (DepartmentId.HasValue && DepartmentId != prevDeptId && (!AssignedAgentId.HasValue || AssignedAgentId.Value == 0))
+            {
+                var autoAgent = await _ticketService.GetLeastLoadedAgentAsync(ticket.CategoryId, DepartmentId.Value);
+                ticket.AssignedAgentId = autoAgent?.Id;
+            }
+            else
+            {
+                ticket.AssignedAgentId = AssignedAgentId;
+            }
+
             _ticketService.ApplyStatusTransition(ticket, Status!, previousStatus, previousResolvedAt, previousClosedAt);
 
             // Recalculate SLA DueDate from original CreatedAt when priority changes
@@ -684,8 +768,13 @@ namespace IT_Helpdesk_Platform.Controllers
                 "info",
                 excludeUserId: actor?.Id);
 
-            TempData["SuccessMessage"] = "Ticket properties updated successfully.";
+            const string successMsg = "Ticket properties updated successfully.";
+            if (IsAjaxRequest())
+            {
+                return Json(new { success = true, ticketId = ticket.Id, status = ticket.Status, message = successMsg });
+            }
 
+            TempData["SuccessMessage"] = successMsg;
             return RedirectToAction("ViewTicket", new { id = TicketId });
         }
 
@@ -705,7 +794,7 @@ namespace IT_Helpdesk_Platform.Controllers
             string title,
             string message,
             string level,
-            bool notifyStaffAlerts = false,
+            bool notifyAdminAndUnassigned = false,
             int? excludeUserId = null)
         {
             var notification = new
@@ -730,11 +819,125 @@ namespace IT_Helpdesk_Platform.Controllers
                     .SendAsync("ReceiveToastNotification", notification);
             }
 
-            if (notifyStaffAlerts)
+            if (notifyAdminAndUnassigned)
             {
-                await _hubContext.Clients.Group(TicketHub.StaffAlertsGroup)
-                    .SendAsync("ReceiveToastNotification", notification);
+                if (ticket.AssignedAgentId.HasValue)
+                {
+                    await _hubContext.Clients.Group(TicketHub.AdminAlertsGroup)
+                        .SendAsync("ReceiveToastNotification", notification);
+                }
+                else
+                {
+                    await _hubContext.Clients.Group(TicketHub.StaffAlertsGroup)
+                        .SendAsync("ReceiveToastNotification", notification);
+                }
             }
+        }
+
+        private List<object> MapAttachmentDtos(IEnumerable<Attachment>? attachments)
+        {
+            if (attachments == null) return new List<object>();
+
+            return attachments.Select(a => (object)new
+            {
+                id = a.Id,
+                fileName = a.FileName,
+                url = Url.Action("DownloadAttachment", "Tickets", new { id = a.Id }) ?? $"/Tickets/DownloadAttachment/{a.Id}",
+                isImage = TicketService.IsImageFile(a.FileName)
+            }).ToList();
+        }
+
+        private object BuildCommentPayload(Comment comment, User? author, List<object> attachments)
+        {
+            string validProfilePic = "";
+            if (!string.IsNullOrEmpty(author?.ProfilePicturePath))
+            {
+                var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+                string picPath = Path.Combine(webRoot, author.ProfilePicturePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
+                if (System.IO.File.Exists(picPath))
+                {
+                    validProfilePic = author.ProfilePicturePath;
+                }
+            }
+
+            return new
+            {
+                success = true,
+                commentId = comment.Id,
+                ticketId = comment.TicketId,
+                userName = $"{(author?.FirstName ?? "")} {(author?.LastName ?? "")}".Trim(),
+                date = comment.CreatedAt.ToString("MMM dd, yyyy, HH:mm"),
+                text = comment.Text ?? "",
+                role = author?.Role ?? "User",
+                isInternal = comment.IsInternal,
+                profilePic = validProfilePic,
+                isOwn = true,
+                attachments
+            };
+        }
+
+        private bool IsAjaxRequest() =>
+            string.Equals(Request.Headers["X-Requested-With"], "XMLHttpRequest", StringComparison.OrdinalIgnoreCase);
+
+        private async Task<List<Department>> GetSupportDepartmentsAsync()
+        {
+            var allDepts = _departmentService.GetAllDepartments().ToList();
+            var staff = await _ticketService.GetSupportStaffAsync();
+            var staffDeptIds = staff
+                .Where(u => string.Equals(u.Role, "Agent", StringComparison.OrdinalIgnoreCase) && u.DepartmentId > 0)
+                .Select(u => u.DepartmentId)
+                .ToHashSet();
+
+            var supportDepts = allDepts
+                .Where(d => staffDeptIds.Contains(d.Id))
+                .OrderBy(d => d.Name)
+                .ToList();
+
+            return supportDepts.Any() ? supportDepts : allDepts.OrderBy(d => d.Name).ToList();
+        }
+
+        private static (int? DepartmentId, string DepartmentName) ResolveSupportDepartment(Ticket ticket, List<Department> supportDepts)
+        {
+            if (ticket.AssignedAgent?.Department != null)
+            {
+                return (ticket.AssignedAgent.DepartmentId, ticket.AssignedAgent.Department.Name ?? "Support");
+            }
+
+            string resolvedName = DepartmentMappingHelper.ResolveDepartmentName(
+                ticket.Category?.Name,
+                supportDepts.Select(d => d.Name ?? ""));
+            var matchedDept = supportDepts.FirstOrDefault(d =>
+                string.Equals(d.Name, resolvedName, StringComparison.OrdinalIgnoreCase));
+
+            return (matchedDept?.Id, matchedDept?.Name ?? resolvedName);
+        }
+
+        private async Task PopulateCategoryAndDepartmentAsync(int? selectedCategoryId = null, int? selectedDepartmentId = null)
+        {
+            var categories = _categoryService.GetAllCategories().Select(c => new { c.Id, c.Name }).ToList();
+            var supportDepts = await GetSupportDepartmentsAsync();
+
+            ViewData["CategoryList"] = new SelectList(categories, "Id", "Name", selectedCategoryId);
+            ViewBag.SupportDepartmentList = new SelectList(
+                supportDepts.Select(d => new { d.Id, d.Name }),
+                "Id",
+                "Name",
+                selectedDepartmentId);
+
+            var supportDeptNames = supportDepts.Select(d => d.Name ?? "").ToList();
+            var categoryToDeptMap = new Dictionary<int, int>();
+            foreach (var cat in categories)
+            {
+                string mappedName = DepartmentMappingHelper.ResolveDepartmentName(cat.Name, supportDeptNames);
+                var matchedDept = supportDepts.FirstOrDefault(d =>
+                    string.Equals(d.Name, mappedName, StringComparison.OrdinalIgnoreCase));
+                if (matchedDept != null)
+                {
+                    categoryToDeptMap[cat.Id] = matchedDept.Id;
+                }
+            }
+
+            ViewBag.CategoryDepartmentMapJson = JsonSerializer.Serialize(categoryToDeptMap);
         }
 
         private static void ClearTicketNavigationProperties(Ticket ticket)
@@ -760,11 +963,24 @@ namespace IT_Helpdesk_Platform.Controllers
             var supportStaff = await _ticketService.GetSupportStaffAsync();
             var allUsers = await _ticketService.GetAllUsersAsync();
 
-            ViewData["AgentList"] = new SelectList(supportStaff.Select(u => new { u.Id, u.Email }), "Id", "Email", ticket?.AssignedAgentId);
+            ViewData["AgentList"] = new SelectList(
+                supportStaff
+                    .OrderBy(u => string.Equals(u.Role, "Admin", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                    .ThenBy(u => u.Department?.Name ?? "Support")
+                    .ThenBy(u => u.FirstName)
+                    .Select(u => new
+                    {
+                        u.Id,
+                        Group = $"{(string.Equals(u.Role, "Admin", StringComparison.OrdinalIgnoreCase) ? "System Administrators" : "Support Agents")} — {u.Department?.Name ?? "Support"}",
+                        Label = $"{u.FirstName} {u.LastName} ({u.Email})"
+                    }),
+                "Id",
+                "Label",
+                ticket?.AssignedAgentId,
+                "Group");
             ViewData["RequesterList"] = new SelectList(allUsers.Select(u => new { u.Id, u.Email }), "Id", "Email", ticket?.RequesterId);
 
-            var categories = _categoryService.GetAllCategories().Select(c => new { c.Id, c.Name }).ToList();
-            ViewData["CategoryList"] = new SelectList(categories, "Id", "Name", ticket?.CategoryId);
+            await PopulateCategoryAndDepartmentAsync(ticket?.CategoryId, ticket?.AssignedAgent?.DepartmentId);
         }
 
         private void SetViewDataFilters(string? search, string? status, string? priority)

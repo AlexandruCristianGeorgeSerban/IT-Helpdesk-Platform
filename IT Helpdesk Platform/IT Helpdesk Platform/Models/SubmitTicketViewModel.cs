@@ -11,6 +11,8 @@ namespace IT_Helpdesk_Platform.Models
         // Nullable so users can leave Category unselected and let ML.NET auto-detect server-side
         public int? CategoryId { get; set; }
 
+        public int? DepartmentId { get; set; }
+
         [Required]
         public string Priority { get; set; } = "Auto";
 

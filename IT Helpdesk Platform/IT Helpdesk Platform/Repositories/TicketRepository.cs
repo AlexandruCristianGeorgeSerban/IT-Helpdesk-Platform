@@ -1,4 +1,4 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Repositories.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,6 +12,7 @@ namespace IT_Helpdesk_Platform.Repositories
             FindAll()
                 .AsNoTracking()
                 .Include(t => t.AssignedAgent)
+                    .ThenInclude(u => u!.Department)
                 .Include(t => t.Category)
                 .Include(t => t.Requester)
                     .ThenInclude(u => u!.Department)
