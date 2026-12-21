@@ -1,5 +1,6 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services.Interfaces;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Generic;
@@ -14,12 +15,14 @@ namespace IT_Helpdesk_Platform.Services
         private readonly UserManager<User> _userManager;
         private readonly RoleManager<IdentityRole<int>> _roleManager;
         private readonly HelpdeskContext _context;
+        private readonly IWebHostEnvironment _env;
 
-        public UserService(UserManager<User> userManager, RoleManager<IdentityRole<int>> roleManager, HelpdeskContext context)
+        public UserService(UserManager<User> userManager, RoleManager<IdentityRole<int>> roleManager, HelpdeskContext context, IWebHostEnvironment env)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _context = context;
+            _env = env;
         }
 
         public async Task<IEnumerable<User>> GetFilteredUsersAsync(string? searchString)
@@ -28,9 +31,19 @@ namespace IT_Helpdesk_Platform.Services
 
             if (!string.IsNullOrEmpty(searchString))
             {
-                query = query.Where(u => u.FirstName!.Contains(searchString)
-                                      || u.LastName!.Contains(searchString)
-                                      || u.Email!.Contains(searchString));
+                if (int.TryParse(searchString, out int searchId))
+                {
+                    query = query.Where(u => u.Id == searchId
+                                          || u.FirstName!.Contains(searchString)
+                                          || u.LastName!.Contains(searchString)
+                                          || u.Email!.Contains(searchString));
+                }
+                else
+                {
+                    query = query.Where(u => u.FirstName!.Contains(searchString)
+                                          || u.LastName!.Contains(searchString)
+                                          || u.Email!.Contains(searchString));
+                }
             }
 
             return await query.ToListAsync();
@@ -66,15 +79,15 @@ namespace IT_Helpdesk_Platform.Services
             existingUser.DepartmentId = formUser.DepartmentId;
             existingUser.Role = selectedRole;
 
+            var updateResult = await _userManager.UpdateAsync(existingUser);
+            if (!updateResult.Succeeded) return updateResult;
+
             if (!string.IsNullOrEmpty(newPassword))
             {
                 var token = await _userManager.GeneratePasswordResetTokenAsync(existingUser);
                 var passResult = await _userManager.ResetPasswordAsync(existingUser, token, newPassword);
                 if (!passResult.Succeeded) return passResult;
             }
-
-            var updateResult = await _userManager.UpdateAsync(existingUser);
-            if (!updateResult.Succeeded) return updateResult;
 
             var currentRoles = await _userManager.GetRolesAsync(existingUser);
             if (!currentRoles.Contains(selectedRole))
@@ -105,9 +118,12 @@ namespace IT_Helpdesk_Platform.Services
             var user = await _userManager.FindByIdAsync(id.ToString());
             if (user == null) return IdentityResult.Failed(new IdentityError { Description = "User not found" });
 
-            if (!string.IsNullOrEmpty(user.ProfilePicturePath))
+            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+            if (!string.IsNullOrEmpty(user.ProfilePicturePath) &&
+                !user.ProfilePicturePath.StartsWith("/images/", StringComparison.OrdinalIgnoreCase) &&
+                !user.ProfilePicturePath.StartsWith("/uploads/avatars/default_", StringComparison.OrdinalIgnoreCase))
             {
-                string filePath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", user.ProfilePicturePath.TrimStart('/'));
+                string filePath = Path.Combine(webRoot, user.ProfilePicturePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
                 if (File.Exists(filePath)) File.Delete(filePath);
             }
 
@@ -133,8 +149,8 @@ namespace IT_Helpdesk_Platform.Services
 
             foreach (var attachment in allAttachmentsToDelete)
             {
-                string path = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", attachment.FilePath.TrimStart('/'));
-                if (File.Exists(path)) File.Delete(path);
+                string? path = TicketService.ResolveAttachmentPhysicalPath(attachment.FilePath, _env);
+                if (path != null && File.Exists(path)) File.Delete(path);
             }
 
             _context.Attachments.RemoveRange(allAttachmentsToDelete);

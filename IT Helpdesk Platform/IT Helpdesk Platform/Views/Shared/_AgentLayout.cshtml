@@ -1,6 +1,7 @@
-﻿@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity
 @using IT_Helpdesk_Platform.Models
 @inject UserManager<User> UserManager
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment WebHostEnvironment
 
 <!DOCTYPE html>
 <html lang="en">
@@ -13,7 +14,7 @@
     
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="~/lib/bootstrap-icons/font/bootstrap-icons.min.css" />
 </head>
 <body class="d-flex flex-column min-vh-100">
     <header>
@@ -27,7 +28,8 @@
             bool hasProfilePic = false;
             if (!string.IsNullOrEmpty(currentUser?.ProfilePicturePath))
             {
-                var physicalPath = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "wwwroot", currentUser.ProfilePicturePath.TrimStart('/'));
+                var webRoot = WebHostEnvironment.WebRootPath ?? System.IO.Path.Combine(WebHostEnvironment.ContentRootPath, "wwwroot");
+                var physicalPath = System.IO.Path.Combine(webRoot, currentUser.ProfilePicturePath.TrimStart('/').Replace('/', System.IO.Path.DirectorySeparatorChar));
                 if (System.IO.File.Exists(physicalPath))
                 {
                     hasProfilePic = true;
@@ -59,6 +61,11 @@
                         <li class="nav-item">
                             <a class="nav-link custom-nav-link @(currentController == "KnowledgeBase" ? "active-page" : "")" asp-controller="KnowledgeBase" asp-action="Index">
                                 <i class="bi bi-search me-1"></i> Knowledge Base
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link custom-nav-link @(currentController == "KnowledgeArticles" ? "active-page" : "")" asp-controller="KnowledgeArticles" asp-action="Index">
+                                <i class="bi bi-journals me-1"></i> Manage Articles
                             </a>
                         </li>
                     </ul>
@@ -116,6 +123,20 @@
                 <div class="d-flex">
                     <div class="toast-body">
                         <i class="bi bi-check-circle-fill me-2"></i> @TempData["SuccessMessage"]
+                    </div>
+                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index: 1055;">
+            <div class="toast align-items-center text-white bg-danger border-0 shadow" role="alert" aria-live="assertive" aria-atomic="true">
+                <div class="d-flex">
+                    <div class="toast-body fw-bold">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i> @TempData["ErrorMessage"]
                     </div>
                     <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
                 </div>

@@ -65,7 +65,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100100",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_admin.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Admin123!",
@@ -85,7 +85,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100201",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -104,7 +104,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100204",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -123,7 +123,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100205",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -143,7 +143,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100202",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -162,7 +162,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100206",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -182,7 +182,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100203",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = false,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -201,7 +201,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100207",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = false,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -221,7 +221,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100208",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -240,7 +240,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100209",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -260,7 +260,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100210",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -279,7 +279,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100211",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = false,
-                        ProfilePicturePath = "/uploads/avatars/default_agent.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "Agent123!",
@@ -299,7 +299,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100301",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = true,
-                        ProfilePicturePath = "/uploads/avatars/default_user.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "User123!",
@@ -319,7 +319,7 @@ namespace IT_Helpdesk_Platform.Data
                         PhoneNumber = "0720100302",
                         EmailNotificationsEnabled = true,
                         PushNotificationsEnabled = false,
-                        ProfilePicturePath = "/uploads/avatars/default_user.png",
+                        ProfilePicturePath = null,
                         EmailConfirmed = true
                     },
                     Password = "User123!",

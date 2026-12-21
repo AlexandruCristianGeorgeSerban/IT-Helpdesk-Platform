@@ -1,6 +1,7 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Repositories.Interfaces;
 using IT_Helpdesk_Platform.Services.Interfaces;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 
@@ -8,15 +9,23 @@ namespace IT_Helpdesk_Platform.Services
 {
     public class AuthService : IAuthService
     {
+        private static readonly HashSet<string> AllowedAvatarExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".jpg", ".jpeg", ".png", ".webp"
+        };
+        private const long MaxAvatarSizeBytes = 5 * 1024 * 1024; // 5 MB
+
         private readonly UserManager<User> _userManager;
         private readonly IRepositoryWrapper _wrapper;
         private readonly IdentityOptions _identityOptions;
+        private readonly IWebHostEnvironment _env;
 
-        public AuthService(UserManager<User> userManager, IRepositoryWrapper wrapper, IOptions<IdentityOptions> identityOptions)
+        public AuthService(UserManager<User> userManager, IRepositoryWrapper wrapper, IOptions<IdentityOptions> identityOptions, IWebHostEnvironment env)
         {
             _userManager = userManager;
             _wrapper = wrapper;
             _identityOptions = identityOptions.Value;
+            _env = env;
         }
 
         public async Task<int?> GetLockoutMinutesLeftAsync(string email)
@@ -49,29 +58,43 @@ namespace IT_Helpdesk_Platform.Services
             return await _wrapper.User.GetUserWithProfileDetailsAsync(email);
         }
 
-        public async Task<bool> UpdateProfileAsync(int id, string firstName, string lastName, string phoneNumber, bool emailNotifications, bool pushNotifications, IFormFile? profilePicture)
+        public async Task<(bool Success, string? ErrorMessage)> UpdateProfileAsync(int id, string firstName, string lastName, string phoneNumber, bool emailNotifications, bool pushNotifications, IFormFile? profilePicture)
         {
-            var user = await _userManager.FindByIdAsync(id.ToString());
-            if (user == null) return false;
+            if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(lastName))
+                return (false, "First name and last name are required.");
 
-            user.FirstName = firstName;
-            user.LastName = lastName;
-            user.PhoneNumber = phoneNumber;
+            var user = await _userManager.FindByIdAsync(id.ToString());
+            if (user == null) return (false, "User account not found.");
+
+            user.FirstName = firstName.Trim();
+            user.LastName = lastName.Trim();
+            user.PhoneNumber = string.IsNullOrWhiteSpace(phoneNumber) ? null : phoneNumber.Trim();
             user.EmailNotificationsEnabled = emailNotifications;
             user.PushNotificationsEnabled = pushNotifications;
 
             if (profilePicture != null && profilePicture.Length > 0)
             {
-                if (!string.IsNullOrEmpty(user.ProfilePicturePath))
+                if (profilePicture.Length > MaxAvatarSizeBytes)
+                    return (false, "Profile picture exceeds the maximum allowed size of 5 MB.");
+
+                var ext = Path.GetExtension(profilePicture.FileName);
+                if (string.IsNullOrWhiteSpace(ext) || !AllowedAvatarExtensions.Contains(ext))
+                    return (false, "Unsupported image format. Allowed formats: JPG, JPEG, PNG, WEBP.");
+
+                var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+
+                if (!string.IsNullOrEmpty(user.ProfilePicturePath) &&
+                    !user.ProfilePicturePath.StartsWith("/images/", StringComparison.OrdinalIgnoreCase) &&
+                    !user.ProfilePicturePath.StartsWith("/uploads/avatars/default_", StringComparison.OrdinalIgnoreCase))
                 {
-                    string oldFilePath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", user.ProfilePicturePath.TrimStart('/'));
+                    string oldFilePath = Path.Combine(webRoot, user.ProfilePicturePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
                     if (File.Exists(oldFilePath)) File.Delete(oldFilePath);
                 }
 
-                string uploadFolder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "avatars");
+                string uploadFolder = Path.Combine(webRoot, "uploads", "avatars");
                 if (!Directory.Exists(uploadFolder)) Directory.CreateDirectory(uploadFolder);
 
-                string uniqueFileName = Guid.NewGuid().ToString() + "_" + Path.GetFileName(profilePicture.FileName);
+                string uniqueFileName = $"{Guid.NewGuid()}_{Path.GetFileName(profilePicture.FileName)}";
                 string filePath = Path.Combine(uploadFolder, uniqueFileName);
 
                 using (var fileStream = new FileStream(filePath, FileMode.Create))
@@ -83,7 +106,10 @@ namespace IT_Helpdesk_Platform.Services
             }
 
             var result = await _userManager.UpdateAsync(user);
-            return result.Succeeded;
+            if (!result.Succeeded)
+                return (false, string.Join(" ", result.Errors.Select(e => e.Description)));
+
+            return (true, null);
         }
 
         public async Task<(bool Success, string[] Errors, User? User)> RegisterUserAsync(string firstName, string lastName, int departmentId, string email, string password)

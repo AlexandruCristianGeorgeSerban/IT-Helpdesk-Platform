@@ -1,4 +1,4 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 
 namespace IT_Helpdesk_Platform.Services.Interfaces
 {
@@ -10,5 +10,6 @@ namespace IT_Helpdesk_Platform.Services.Interfaces
         void UpdateCategory(Category category);
         void DeleteCategory(int id);
         bool CategoryExists(int id);
+        bool HasTicketsInCategory(int id);
     }
 }

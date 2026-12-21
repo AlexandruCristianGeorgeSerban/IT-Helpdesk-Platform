@@ -13,7 +13,9 @@ namespace IT_Helpdesk_Platform.Services.Interfaces
         Task<IEnumerable<Ticket>> GetFilteredTicketsAsync(int? requesterId, string? searchString, string? statusFilter, string? priorityFilter);
         Task AddCommentAsync(Comment comment);
         Task AddAttachmentAsync(Attachment attachment);
-        Task<List<string>> ProcessAttachmentsAsync(int ticketId, IEnumerable<IFormFile> files, int? commentId = null);
+        Task<Attachment?> GetAttachmentByIdAsync(int id);
+        void ValidateAttachments(IEnumerable<IFormFile>? files);
+        Task<List<Attachment>> ProcessAttachmentsAsync(int ticketId, IEnumerable<IFormFile> files, int? commentId = null);
         Task<IEnumerable<User>> GetSupportStaffAsync();
         Task<IEnumerable<User>> GetAllUsersAsync();
         Task<int> CalculateAgentWorkloadScoreAsync(int agentId);

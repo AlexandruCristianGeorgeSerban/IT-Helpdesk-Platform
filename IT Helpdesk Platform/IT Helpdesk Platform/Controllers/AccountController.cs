@@ -1,4 +1,4 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -54,22 +54,12 @@ namespace IT_Helpdesk_Platform.Controllers
 
                 if (result.IsLockedOut)
                 {
-                    int? minutesLeft = await _authService.GetLockoutMinutesLeftAsync(model.Email!);
-                    string timeMessage = minutesLeft.HasValue ? $"Please wait {minutesLeft} minute(s)." : "Please wait a few minutes.";
-
-                    ModelState.AddModelError(string.Empty, "Your account has been temporarily locked due to too many failed attempts.");
-                    ModelState.AddModelError(string.Empty, timeMessage);
+                    ModelState.AddModelError(string.Empty, "Your account has been temporarily locked due to too many failed attempts. Please try again later.");
                 }
                 else
                 {
-                    ModelState.AddModelError(string.Empty, "Invalid login attempt.");
-                    ModelState.AddModelError(string.Empty, "Please check your credentials.");
-
-                    int? attemptsLeft = await _authService.GetAttemptsLeftAsync(model.Email!);
-                    if (attemptsLeft > 0)
-                    {
-                        ModelState.AddModelError(string.Empty, $"You have {attemptsLeft} attempt(s) remaining before your account is locked.");
-                    }
+                    // Uniform error message to prevent account/email enumeration
+                    ModelState.AddModelError(string.Empty, "Invalid email or password.");
                 }
             }
 
@@ -109,9 +99,13 @@ namespace IT_Helpdesk_Platform.Controllers
             var currentUser = await _userManager.GetUserAsync(User);
             if (currentUser == null) return Challenge();
 
-            bool success = await _authService.UpdateProfileAsync(currentUser.Id, FirstName, LastName, PhoneNumber, EmailNotificationsEnabled, PushNotificationsEnabled, ProfilePicture);
+            var (success, errorMessage) = await _authService.UpdateProfileAsync(currentUser.Id, FirstName, LastName, PhoneNumber, EmailNotificationsEnabled, PushNotificationsEnabled, ProfilePicture);
 
-            if (success) TempData["ProfileSuccess"] = "Profile successfully updated!";
+            if (success)
+                TempData["ProfileSuccess"] = "Profile successfully updated!";
+            else
+                TempData["ProfileError"] = errorMessage ?? "Could not update profile. Please check your input and try again.";
+
             return RedirectToAction("Profile");
         }
 
@@ -121,16 +115,26 @@ namespace IT_Helpdesk_Platform.Controllers
         {
             try
             {
+                if (string.IsNullOrWhiteSpace(FirstName) || string.IsNullOrWhiteSpace(LastName) ||
+                    string.IsNullOrWhiteSpace(Email) || string.IsNullOrWhiteSpace(Password) ||
+                    string.IsNullOrWhiteSpace(ConfirmPassword))
+                {
+                    return Json(new { success = false, message = "All fields are required." });
+                }
+
                 if (Password != ConfirmPassword)
                     return Json(new { success = false, message = "Passwords do not match." });
 
-                var (success, errors, user) = await _authService.RegisterUserAsync(FirstName, LastName, DepartmentId, Email, Password);
+                if (_departmentService.GetDepartmentById(DepartmentId) == null)
+                    return Json(new { success = false, message = "Please select a valid department." });
+
+                var (success, errors, user) = await _authService.RegisterUserAsync(FirstName.Trim(), LastName.Trim(), DepartmentId, Email.Trim(), Password);
 
                 if (!success)
                     return Json(new { success = false, message = string.Join(" | ", errors) });
 
                 await _signInManager.SignInAsync(user!, isPersistent: false);
-                return Json(new { success = true, email = Email, redirectUrl = "/Home/UserDashboard" });
+                return Json(new { success = true, email = Email.Trim(), redirectUrl = "/Home/UserDashboard" });
             }
             catch (Exception ex)
             {

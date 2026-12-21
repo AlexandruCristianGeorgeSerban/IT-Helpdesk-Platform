@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IT_Helpdesk_Platform.Controllers
 {
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin, Agent")]
     public class KnowledgeArticlesController : Controller
     {
         private readonly IKnowledgeBaseService _knowledgeArticleService;
@@ -75,6 +75,7 @@ namespace IT_Helpdesk_Platform.Controllers
             return View(knowledgeArticle);
         }
 
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> Delete(int? id)
         {
             if (id == null) return NotFound();
@@ -83,6 +84,7 @@ namespace IT_Helpdesk_Platform.Controllers
         }
 
         [HttpPost, ActionName("Delete")]
+        [Authorize(Roles = "Admin")]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {

@@ -4,10 +4,12 @@ using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 
 namespace IT_Helpdesk_Platform.Controllers
@@ -15,6 +17,16 @@ namespace IT_Helpdesk_Platform.Controllers
     [Authorize]
     public class TicketsController : Controller
     {
+        private static readonly HashSet<string> ValidStatuses = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Open", "In Progress", "Resolved", "Closed"
+        };
+
+        private static readonly HashSet<string> ValidPriorities = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Low", "Medium", "High", "Critical"
+        };
+
         private readonly ITicketService _ticketService;
         private readonly ICategoryService _categoryService;
         private readonly IDepartmentService _departmentService;
@@ -22,6 +34,7 @@ namespace IT_Helpdesk_Platform.Controllers
         private readonly IRecommendationService _recommendationService;
         private readonly ITicketPredictionService _predictionService;
         private readonly IHubContext<TicketHub> _hubContext;
+        private readonly IWebHostEnvironment _env;
 
         public TicketsController(
             ITicketService ticketService,
@@ -30,7 +43,8 @@ namespace IT_Helpdesk_Platform.Controllers
             UserManager<User> userManager,
             IRecommendationService recommendationService,
             ITicketPredictionService predictionService,
-            IHubContext<TicketHub> hubContext)
+            IHubContext<TicketHub> hubContext,
+            IWebHostEnvironment env)
         {
             _ticketService = ticketService;
             _categoryService = categoryService;
@@ -39,6 +53,7 @@ namespace IT_Helpdesk_Platform.Controllers
             _recommendationService = recommendationService;
             _predictionService = predictionService;
             _hubContext = hubContext;
+            _env = env;
         }
 
         [Authorize(Roles = "Admin")]
@@ -74,6 +89,17 @@ namespace IT_Helpdesk_Platform.Controllers
 
             if (ModelState.IsValid)
             {
+                try
+                {
+                    _ticketService.ValidateAttachments(Attachments);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    ModelState.AddModelError(string.Empty, ex.Message);
+                    await PopulateDropdownsAsync(ticket);
+                    return View(ticket);
+                }
+
                 ticket.CreatedAt = DateTime.UtcNow;
                 _ticketService.ApplyStatusTransition(ticket, ticket.Status ?? "Open");
 
@@ -187,42 +213,63 @@ namespace IT_Helpdesk_Platform.Controllers
             ModelState.Remove("Attachments");
             ModelState.Remove("UploadsBrute");
 
-            // Auto-classify category and priority using ML.NET if not selected by user
-            if (model.CategoryId == 0)
+            // Auto-classify only fields left on Auto/empty using ML.NET (never override explicit user choices)
+            bool needsCategoryPrediction = !model.CategoryId.HasValue || model.CategoryId.Value <= 0;
+            bool needsPriorityPrediction = string.IsNullOrWhiteSpace(model.Priority) ||
+                                           string.Equals(model.Priority, "Auto", StringComparison.OrdinalIgnoreCase);
+
+            if (needsCategoryPrediction || needsPriorityPrediction)
             {
                 var prediction = _predictionService.PredictMetadata(model.Title ?? "", model.Description ?? "");
-                if (!string.IsNullOrEmpty(prediction.PredictedCategory))
+                var allCategories = _categoryService.GetAllCategories().ToList();
+
+                if (needsCategoryPrediction)
                 {
-                    var categories = _categoryService.GetAllCategories();
-                    var matchedCategory = categories.FirstOrDefault(c =>
-                        string.Equals(c.Name, prediction.PredictedCategory, StringComparison.OrdinalIgnoreCase));
+                    var matchedCategory = allCategories.FirstOrDefault(c =>
+                        string.Equals(c.Name, prediction.PredictedCategory, StringComparison.OrdinalIgnoreCase))
+                        ?? allCategories.FirstOrDefault();
 
                     if (matchedCategory != null)
                     {
                         model.CategoryId = matchedCategory.Id;
                         ModelState.Remove(nameof(model.CategoryId));
                     }
+                    else
+                    {
+                        ModelState.AddModelError(nameof(model.CategoryId), "No ticket categories are configured in the system.");
+                    }
                 }
 
-                if (string.IsNullOrEmpty(model.Priority) || model.Priority == "Medium")
+                if (needsPriorityPrediction)
                 {
-                    if (!string.IsNullOrEmpty(prediction.PredictedPriority))
-                    {
-                        model.Priority = prediction.PredictedPriority;
-                        ModelState.Remove(nameof(model.Priority));
-                    }
+                    var predictedPriority = prediction.PredictedPriority;
+                    model.Priority = !string.IsNullOrWhiteSpace(predictedPriority) && ValidPriorities.Contains(predictedPriority)
+                        ? predictedPriority
+                        : "Medium";
+                    ModelState.Remove(nameof(model.Priority));
                 }
             }
 
-            if (ModelState.IsValid)
+            if (ModelState.IsValid && model.CategoryId.HasValue)
             {
+                try
+                {
+                    _ticketService.ValidateAttachments(Request.Form.Files);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    ModelState.AddModelError(string.Empty, ex.Message);
+                    await PopulateCategoryAndDepartmentAsync(model.CategoryId, model.DepartmentId);
+                    return View(model);
+                }
+
                 var currentUser = await _userManager.GetUserAsync(User);
 
                 var ticket = new Ticket
                 {
                     Title = model.Title,
                     Description = model.Description,
-                    CategoryId = model.CategoryId,
+                    CategoryId = model.CategoryId.Value,
                     Priority = model.Priority,
                     Status = "Open",
                     CreatedAt = DateTime.UtcNow,
@@ -263,6 +310,7 @@ namespace IT_Helpdesk_Platform.Controllers
         }
 
         [HttpGet]
+        [Authorize(Roles = "Admin, Agent")]
         public async Task<JsonResult> GetLeastLoadedAgent(int? categoryId, int? departmentId = null)
         {
             var agent = await _ticketService.GetLeastLoadedAgentAsync(categoryId, departmentId);
@@ -278,6 +326,49 @@ namespace IT_Helpdesk_Platform.Controllers
                 departmentName = agent.Department?.Name ?? "Support",
                 workload = workload
             });
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> DownloadAttachment(int id)
+        {
+            var attachment = await _ticketService.GetAttachmentByIdAsync(id);
+            if (attachment == null || attachment.Ticket == null) return NotFound();
+
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser == null) return Challenge();
+
+            bool isStaff = currentUser.Role == "Admin" || currentUser.Role == "Agent";
+            if (!isStaff && attachment.Ticket.RequesterId != currentUser.Id)
+            {
+                return Forbid();
+            }
+
+            // NFR-02: Clients cannot access attachments uploaded inside internal technician notes
+            if (!isStaff && attachment.Comment != null && attachment.Comment.IsInternal)
+            {
+                return Forbid();
+            }
+
+            var physicalPath = TicketService.ResolveAttachmentPhysicalPath(attachment.FilePath, _env);
+            if (physicalPath == null || !System.IO.File.Exists(physicalPath))
+            {
+                return NotFound();
+            }
+
+            var provider = new FileExtensionContentTypeProvider();
+            if (!provider.TryGetContentType(attachment.FileName, out var contentType))
+            {
+                contentType = "application/octet-stream";
+            }
+
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+            if (TicketService.IsImageFile(attachment.FileName))
+            {
+                return PhysicalFile(physicalPath, contentType);
+            }
+
+            return PhysicalFile(physicalPath, contentType, Path.GetFileName(attachment.FileName));
         }
 
         public async Task<IActionResult> ViewTicket(int id)
@@ -375,10 +466,7 @@ namespace IT_Helpdesk_Platform.Controllers
             var missedComments = (ticket.Comments ?? Enumerable.Empty<Comment>())
                 .Where(c => (isStaff || !c.IsInternal) && (!afterCommentId.HasValue || c.Id > afterCommentId.Value))
                 .OrderBy(c => c.CreatedAt)
-                .Select(c => BuildCommentPayload(
-                    c,
-                    c.User,
-                    c.Attachments?.Select(a => a.FilePath).Where(p => !string.IsNullOrEmpty(p)).Cast<string>().ToList() ?? new List<string>()))
+                .Select(c => BuildCommentPayload(c, c.User, MapAttachmentDtos(c.Attachments)))
                 .ToList();
 
             bool isResolvedOrClosed = string.Equals(ticket.Status, "Resolved", StringComparison.OrdinalIgnoreCase) ||
@@ -440,6 +528,24 @@ namespace IT_Helpdesk_Platform.Controllers
                 return Json(new { success = false, message = "Unauthorized: You cannot comment on someone else's ticket." });
             }
 
+            if (string.Equals(ticket.Status, "Resolved", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ticket.Status, "Closed", StringComparison.OrdinalIgnoreCase))
+            {
+                return Json(new { success = false, message = "This ticket is resolved/closed and locked for new replies. Reopen it first." });
+            }
+
+            if (files != null && files.Count > 0)
+            {
+                try
+                {
+                    _ticketService.ValidateAttachments(files);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return Json(new { success = false, message = ex.Message });
+                }
+            }
+
             bool finalIsInternal = isStaff && isInternal;
 
             var comment = new Comment
@@ -453,11 +559,13 @@ namespace IT_Helpdesk_Platform.Controllers
 
             await _ticketService.AddCommentAsync(comment);
 
-            var uploadedFilePaths = files != null && files.Count > 0
+            var uploadedAttachments = files != null && files.Count > 0
                 ? await _ticketService.ProcessAttachmentsAsync(ticketId, files, comment.Id)
-                : new List<string>();
+                : new List<Attachment>();
 
-            var payload = BuildCommentPayload(comment, user, uploadedFilePaths);
+            var attachmentDtos = MapAttachmentDtos(uploadedAttachments);
+
+            var payload = BuildCommentPayload(comment, user, attachmentDtos);
 
             if (finalIsInternal)
             {
@@ -605,6 +713,16 @@ namespace IT_Helpdesk_Platform.Controllers
             var ticket = await _ticketService.GetTicketDetailsAsync(TicketId);
             if (ticket == null) return NotFound();
 
+            if (!ValidStatuses.Contains(Status ?? "") || !ValidPriorities.Contains(Priority ?? ""))
+            {
+                if (IsAjaxRequest())
+                {
+                    return Json(new { success = false, message = "Invalid status or priority value." });
+                }
+                TempData["ErrorMessage"] = "Invalid status or priority value.";
+                return RedirectToAction("ViewTicket", new { id = TicketId });
+            }
+
             var actor = await _userManager.GetUserAsync(User);
             bool priorityChanged = !string.Equals(ticket.Priority, Priority, StringComparison.OrdinalIgnoreCase);
             string? previousStatus = ticket.Status;
@@ -630,7 +748,7 @@ namespace IT_Helpdesk_Platform.Controllers
                 ticket.AssignedAgentId = AssignedAgentId;
             }
 
-            _ticketService.ApplyStatusTransition(ticket, Status, previousStatus, previousResolvedAt, previousClosedAt);
+            _ticketService.ApplyStatusTransition(ticket, Status!, previousStatus, previousResolvedAt, previousClosedAt);
 
             // Recalculate SLA DueDate from original CreatedAt when priority changes
             if (priorityChanged || !ticket.DueDate.HasValue)
@@ -716,12 +834,26 @@ namespace IT_Helpdesk_Platform.Controllers
             }
         }
 
-        private object BuildCommentPayload(Comment comment, User? author, List<string> attachments)
+        private List<object> MapAttachmentDtos(IEnumerable<Attachment>? attachments)
+        {
+            if (attachments == null) return new List<object>();
+
+            return attachments.Select(a => (object)new
+            {
+                id = a.Id,
+                fileName = a.FileName,
+                url = Url.Action("DownloadAttachment", "Tickets", new { id = a.Id }) ?? $"/Tickets/DownloadAttachment/{a.Id}",
+                isImage = TicketService.IsImageFile(a.FileName)
+            }).ToList();
+        }
+
+        private object BuildCommentPayload(Comment comment, User? author, List<object> attachments)
         {
             string validProfilePic = "";
             if (!string.IsNullOrEmpty(author?.ProfilePicturePath))
             {
-                string picPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", author.ProfilePicturePath.TrimStart('/'));
+                var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+                string picPath = Path.Combine(webRoot, author.ProfilePicturePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
                 if (System.IO.File.Exists(picPath))
                 {
                     validProfilePic = author.ProfilePicturePath;

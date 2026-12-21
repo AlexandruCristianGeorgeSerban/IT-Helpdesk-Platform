@@ -1,4 +1,4 @@
-﻿using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Models;
 
 namespace IT_Helpdesk_Platform.Services.Interfaces
 {
@@ -10,5 +10,6 @@ namespace IT_Helpdesk_Platform.Services.Interfaces
         void UpdateDepartment(Department department);
         void DeleteDepartment(int id);
         bool DepartmentExists(int id);
+        bool HasUsersInDepartment(int id);
     }
 }

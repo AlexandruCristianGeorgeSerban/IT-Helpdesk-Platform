@@ -56,7 +56,10 @@ namespace IT_Helpdesk_Platform.Services
 
             if (!string.IsNullOrEmpty(searchString))
             {
-                query = query.Where(a => a.Title!.Contains(searchString) || a.Content!.Contains(searchString));
+                if (int.TryParse(searchString, out int articleId))
+                    query = query.Where(a => a.Id == articleId || a.Title!.Contains(searchString) || a.Content!.Contains(searchString));
+                else
+                    query = query.Where(a => a.Title!.Contains(searchString) || a.Content!.Contains(searchString));
             }
 
             return await query.ToListAsync();

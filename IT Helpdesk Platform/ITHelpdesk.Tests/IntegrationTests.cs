@@ -39,6 +39,7 @@ namespace ITHelpdesk.Tests
 
             var services = new ServiceCollection();
             services.AddLogging();
+            services.AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment());
             services.AddDbContext<HelpdeskContext>(opt => opt.UseSqlite(connection));
 
             services.AddIdentity<User, IdentityRole<int>>(opt =>
@@ -793,6 +794,16 @@ namespace ITHelpdesk.Tests
                     });
                 });
             }
+        }
+
+        private sealed class TestWebHostEnvironment : IWebHostEnvironment
+        {
+            public string EnvironmentName { get; set; } = "Testing";
+            public string ApplicationName { get; set; } = "IT Helpdesk Platform";
+            public string ContentRootPath { get; set; } = Path.Combine(Path.GetTempPath(), "helpdesk_unit_content");
+            public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
+            public string WebRootPath { get; set; } = Path.Combine(Path.GetTempPath(), "helpdesk_unit_wwwroot");
+            public Microsoft.Extensions.FileProviders.IFileProvider WebRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
         }
 
         private sealed class StubTicketHubContext : IHubContext<TicketHub>
