@@ -37,19 +37,60 @@
                         </div>
                         <div class="col-md-4">
                             <label asp-for="IconClass" class="form-label fw-bold">Icon</label>
+                            @{
+                                var presetIcons = new[] {
+                                    ("bi-pc-display", "PC Display"),
+                                    ("bi-display", "Monitor"),
+                                    ("bi-display-fill", "Dual Monitor"),
+                                    ("bi-window-stack", "Software"),
+                                    ("bi-code-square", "Development Tools"),
+                                    ("bi-file-earmark-spreadsheet", "Spreadsheet / Office"),
+                                    ("bi-envelope-exclamation", "Email"),
+                                    ("bi-arrow-clockwise", "Updates"),
+                                    ("bi-wifi", "Wi-Fi / Network"),
+                                    ("bi-shield-check", "Security Check"),
+                                    ("bi-shield-lock", "VPN / Access Lock"),
+                                    ("bi-shield-exclamation", "Security Alert"),
+                                    ("bi-key", "Password / Key"),
+                                    ("bi-phone", "MFA / Mobile"),
+                                    ("bi-folder-check", "Shared Folder"),
+                                    ("bi-keyboard", "Peripherals"),
+                                    ("bi-mic-mute", "Audio / Mic"),
+                                    ("bi-printer", "Printer"),
+                                    ("bi-cpu", "CPU / Thermal"),
+                                    ("bi-journal-text", "General Guide")
+                                };
+                                var presetColors = new[] {
+                                    ("text-primary", "Blue (Primary)"),
+                                    ("text-info", "Cyan (Info)"),
+                                    ("text-warning", "Yellow (Warning)"),
+                                    ("text-success", "Green (Success)"),
+                                    ("text-danger", "Red (Danger)"),
+                                    ("text-secondary", "Gray (Secondary)")
+                                };
+                            }
                             <select asp-for="IconClass" class="form-select">
-                                <option value="bi-pc-display">💻 PC Display</option>
-                                <option value="bi-window-stack">🗔 Software</option>
-                                <option value="bi-shield-check">🛡️ Security / Network</option>
+                                @if (!string.IsNullOrEmpty(Model.IconClass) && !presetIcons.Any(i => i.Item1 == Model.IconClass))
+                                {
+                                    <option value="@Model.IconClass">Current (@Model.IconClass)</option>
+                                }
+                                @foreach (var icon in presetIcons)
+                                {
+                                    <option value="@icon.Item1">@icon.Item2 (@icon.Item1)</option>
+                                }
                             </select>
                         </div>
                         <div class="col-md-4">
                             <label asp-for="ColorClass" class="form-label fw-bold">Color Theme</label>
                             <select asp-for="ColorClass" class="form-select">
-                                <option value="text-primary">Blue (Primary)</option>
-                                <option value="text-warning">Yellow (Warning)</option>
-                                <option value="text-success">Green (Success)</option>
-                                <option value="text-danger">Red (Danger)</option>
+                                @if (!string.IsNullOrEmpty(Model.ColorClass) && !presetColors.Any(c => c.Item1 == Model.ColorClass))
+                                {
+                                    <option value="@Model.ColorClass">Current (@Model.ColorClass)</option>
+                                }
+                                @foreach (var color in presetColors)
+                                {
+                                    <option value="@color.Item1">@color.Item2</option>
+                                }
                             </select>
                         </div>
                     </div>

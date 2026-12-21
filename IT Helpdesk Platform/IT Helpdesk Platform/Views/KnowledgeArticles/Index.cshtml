@@ -88,9 +88,12 @@
                                 <a asp-action="Details" asp-route-id="@item.Id" class="btn btn-sm btn-outline-success shadow-sm" title="Details">
                                     <i class="bi bi-info-circle"></i> Details
                                 </a>
-                                <a asp-action="Delete" asp-route-id="@item.Id" class="btn btn-sm btn-outline-danger shadow-sm" title="Delete">
-                                    <i class="bi bi-trash"></i> Delete
-                                </a>
+                                @if (User.IsInRole("Admin"))
+                                {
+                                    <a asp-action="Delete" asp-route-id="@item.Id" class="btn btn-sm btn-outline-danger shadow-sm" title="Delete">
+                                        <i class="bi bi-trash"></i> Delete
+                                    </a>
+                                }
                             </div>
                         </td>
                     </tr>
