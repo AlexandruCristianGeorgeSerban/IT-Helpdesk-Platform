@@ -24,6 +24,7 @@
     };
 
     bool isITStaff = User.IsInRole("Admin") || User.IsInRole("Agent");
+    bool isResolvedOrClosed = Model.Status == "Resolved" || Model.Status == "Closed";
 }
 
 <div class="container main-container mt-4">
@@ -217,29 +218,48 @@
                     }
                 </div>
 
-                <div class="mt-4 pt-3 border-top">
-                    <div class="mb-2">
-                        <textarea id="adminCommentText" class="form-control border-primary" rows="2" placeholder="Type internal or public reply..."></textarea>
+                @if (isResolvedOrClosed)
+                {
+                    <div class="mt-4 pt-3 border-top text-center">
+                        <p class="text-muted mb-2">
+                            <i class="bi bi-lock-fill"></i>
+                            This ticket is @(Model.Status?.ToLower() ?? "closed") and locked for new replies.
+                        </p>
+                        <form asp-action="ReopenTicket" method="post" class="d-inline">
+                            <input type="hidden" name="ticketId" value="@Model.Id" />
+                            <button type="submit" class="btn btn-outline-warning btn-sm">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen Ticket
+                            </button>
+                        </form>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <div class="d-flex align-items-center gap-3">
-                            <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
-                                <i class="bi bi-paperclip me-1"></i> Add Files
-                            </label>
-                            <input type="file" id="replyFiles" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.log,.csv,.docx,.xlsx" class="d-none" onchange="updateFileLabel(this)" />
-                            <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
-                            <div class="form-check form-switch mb-0">
-                                <input class="form-check-input" type="checkbox" id="adminIsInternalNote" checked>
-                                <label class="form-check-label small fw-bold text-warning-emphasis" for="adminIsInternalNote">
-                                    <i class="bi bi-eye-slash me-1"></i>Internal Note
-                                </label>
-                            </div>
+                }
+                else
+                {
+                    <div class="mt-4 pt-3 border-top">
+                        @Html.AntiForgeryToken()
+                        <div class="mb-2">
+                            <textarea id="adminCommentText" class="form-control border-primary" rows="2" placeholder="Type internal or public reply..."></textarea>
                         </div>
-                        <button class="btn btn-primary px-4 shadow-sm" onclick="sendAdminReply(@Model.Id)">
-                            <i class="bi bi-send-fill me-1"></i> Send
-                        </button>
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-3">
+                                <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
+                                    <i class="bi bi-paperclip me-1"></i> Add Files
+                                </label>
+                                <input type="file" id="replyFiles" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.log,.csv,.docx,.xlsx" class="d-none" onchange="updateFileLabel(this)" />
+                                <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" id="adminIsInternalNote" checked>
+                                    <label class="form-check-label small fw-bold text-warning-emphasis" for="adminIsInternalNote">
+                                        <i class="bi bi-eye-slash me-1"></i>Internal Note
+                                    </label>
+                                </div>
+                            </div>
+                            <button class="btn btn-primary px-4 shadow-sm" onclick="sendAdminReply(@Model.Id)">
+                                <i class="bi bi-send-fill me-1"></i> Send
+                            </button>
+                        </div>
                     </div>
-                </div>
+                }
             </div>
         </div>
 

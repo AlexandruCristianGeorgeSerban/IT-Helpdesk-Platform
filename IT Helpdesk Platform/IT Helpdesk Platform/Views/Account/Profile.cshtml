@@ -229,24 +229,5 @@
                 reader.readAsDataURL(input.files[0]);
             }
         }
-
-        $(document).ready(function () {
-            var fullPhone = $('#fullPhoneNumber').val();
-            if (fullPhone) {
-                var parts = fullPhone.split(' ');
-                if (parts.length > 1) {
-                    $('#countryCode').val(parts[0]);
-                    $('#phoneDigits').val(parts.slice(1).join(' '));
-                } else {
-                    $('#phoneDigits').val(fullPhone);
-                }
-            }
-        });
-
-        function updateHiddenPhone() {
-            var code = document.getElementById('countryCode').value;
-            var digits = document.getElementById('phoneDigits').value;
-            document.getElementById('fullPhoneNumber').value = code + ' ' + digits;
-        }
     </script>
 }

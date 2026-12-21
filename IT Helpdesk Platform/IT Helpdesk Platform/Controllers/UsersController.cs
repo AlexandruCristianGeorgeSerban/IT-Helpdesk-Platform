@@ -1,4 +1,5 @@
-﻿using IT_Helpdesk_Platform.Models;
+using System.Security.Claims;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -112,6 +113,13 @@ namespace IT_Helpdesk_Platform.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
+            var currentUserIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (int.TryParse(currentUserIdClaim, out int currentUserId) && currentUserId == id)
+            {
+                TempData["ErrorMessage"] = "You cannot delete your own administrator account.";
+                return RedirectToAction(nameof(Index));
+            }
+
             try
             {
                 var result = await _userService.DeleteUserAsync(id);
@@ -122,7 +130,7 @@ namespace IT_Helpdesk_Platform.Controllers
             }
             catch (System.Exception ex)
             {
-                TempData["ErrorMessage"] = "Database constraint error: " + ex.InnerException?.Message ?? ex.Message;
+                TempData["ErrorMessage"] = "Database constraint error: " + (ex.InnerException?.Message ?? ex.Message);
             }
 
             return RedirectToAction(nameof(Index));

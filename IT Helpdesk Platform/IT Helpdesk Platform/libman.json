@@ -3,56 +3,55 @@
   "defaultProvider": "unpkg",
   "libraries": [
     {
-      "library": "bootstrap@5.3.8",
-      "destination": "wwwroot/bootstrap/",
+      "library": "bootstrap@5.3.9",
+      "destination": "wwwroot/lib/bootstrap/",
       "files": [
-        "dist/css/bootstrap-grid.css",
-        "dist/css/bootstrap-grid.css.map",
-        "dist/css/bootstrap-grid.min.css",
-        "dist/css/bootstrap-grid.min.css.map",
-        "dist/css/bootstrap-grid.rtl.css",
-        "dist/css/bootstrap-grid.rtl.css.map",
-        "dist/css/bootstrap-grid.rtl.min.css",
-        "dist/css/bootstrap-grid.rtl.min.css.map",
-        "dist/css/bootstrap-reboot.css",
-        "dist/css/bootstrap-reboot.css.map",
-        "dist/css/bootstrap-reboot.min.css",
-        "dist/css/bootstrap-reboot.min.css.map",
-        "dist/css/bootstrap-reboot.rtl.css",
-        "dist/css/bootstrap-reboot.rtl.css.map",
-        "dist/css/bootstrap-reboot.rtl.min.css",
-        "dist/css/bootstrap-reboot.rtl.min.css.map",
-        "dist/css/bootstrap-utilities.css",
-        "dist/css/bootstrap-utilities.css.map",
-        "dist/css/bootstrap-utilities.min.css",
-        "dist/css/bootstrap-utilities.min.css.map",
-        "dist/css/bootstrap-utilities.rtl.css",
-        "dist/css/bootstrap-utilities.rtl.css.map",
-        "dist/css/bootstrap-utilities.rtl.min.css",
-        "dist/css/bootstrap-utilities.rtl.min.css.map",
-        "dist/css/bootstrap.css",
-        "dist/css/bootstrap.css.map",
-        "dist/css/bootstrap.min.css",
-        "dist/css/bootstrap.min.css.map",
-        "dist/css/bootstrap.rtl.css",
-        "dist/css/bootstrap.rtl.css.map",
-        "dist/css/bootstrap.rtl.min.css",
-        "dist/css/bootstrap.rtl.min.css.map",
-        "dist/js/bootstrap.bundle.js",
-        "dist/js/bootstrap.bundle.js.map",
-        "dist/js/bootstrap.bundle.min.js",
-        "dist/js/bootstrap.bundle.min.js.map",
-        "dist/js/bootstrap.esm.js",
-        "dist/js/bootstrap.esm.js.map",
-        "dist/js/bootstrap.esm.min.js",
-        "dist/js/bootstrap.esm.min.js.map",
-        "dist/js/bootstrap.js",
-        "dist/js/bootstrap.js.map",
-        "dist/js/bootstrap.min.js",
-        "dist/js/bootstrap.min.js.map",
+        "dist/**/*",
         "LICENSE",
-        "README.md",
-        "package.json"
+        "README.md"
+      ]
+    },
+    {
+      "library": "bootstrap-icons@1.13.2",
+      "destination": "wwwroot/lib/bootstrap-icons/",
+      "files": [
+        "font/bootstrap-icons.css",
+        "font/bootstrap-icons.min.css",
+        "font/fonts/bootstrap-icons.woff",
+        "font/fonts/bootstrap-icons.woff2",
+        "LICENSE"
+      ]
+    },
+    {
+      "library": "jquery@3.8.0",
+      "destination": "wwwroot/lib/jquery/",
+      "files": [
+        "dist/**/*",
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "library": "jquery-validation@1.22.1",
+      "destination": "wwwroot/lib/jquery-validation/",
+      "files": [
+        "dist/**/*",
+        "LICENSE.md"
+      ]
+    },
+    {
+      "library": "jquery-validation-unobtrusive@4.0.0",
+      "destination": "wwwroot/lib/jquery-validation-unobtrusive/",
+      "files": [
+        "dist/**/*",
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "library": "@microsoft/signalr@10.0.11",
+      "destination": "wwwroot/lib/signalr/",
+      "files": [
+        "dist/browser/signalr.min.js",
+        "dist/browser/signalr.min.js.map"
       ]
     }
   ]

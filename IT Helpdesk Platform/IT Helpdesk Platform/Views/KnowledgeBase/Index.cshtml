@@ -1,4 +1,4 @@
-﻿@model IEnumerable<IT_Helpdesk_Platform.Models.KnowledgeArticle>
+@model IEnumerable<IT_Helpdesk_Platform.Models.KnowledgeArticle>
 
 @{
     ViewData["Title"] = "Knowledge Base";
@@ -247,7 +247,7 @@
                         window.history.pushState(null, '', url);
                     },
                     error: function () {
-                        alert('A apărut o eroare. Vă rugăm reîncercați.');
+                        alert('An error occurred while loading articles. Please try again.');
                     }
                 });
             }

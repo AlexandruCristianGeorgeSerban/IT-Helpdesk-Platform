@@ -28,7 +28,7 @@
                                 </span>
                             </div>
                             <select asp-for="CategoryId" class="form-select" asp-items="ViewBag.CategoryList">
-                                <option selected disabled value="">Select category...</option>
+                                <option value="">Auto-Detect with AI (ML.NET)</option>
                             </select>
                             <span asp-validation-for="CategoryId" class="text-danger small"></span>
                         </div>
@@ -40,8 +40,9 @@
                                 </span>
                             </div>
                             <select asp-for="Priority" class="form-select">
+                                <option value="Auto" selected>Auto-Detect with AI (ML.NET)</option>
                                 <option value="Low">Low</option>
-                                <option value="Medium" selected>Medium</option>
+                                <option value="Medium">Medium</option>
                                 <option value="High">High</option>
                                 <option value="Critical">Critical</option>
                             </select>
