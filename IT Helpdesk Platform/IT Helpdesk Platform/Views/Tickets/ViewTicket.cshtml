@@ -1,6 +1,8 @@
 @using Microsoft.AspNetCore.Identity
 @using IT_Helpdesk_Platform.Models
+@using IT_Helpdesk_Platform.Services
 @inject UserManager<User> UserManager
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment WebHostEnvironment
 @model IT_Helpdesk_Platform.Models.Ticket
 
 @{
@@ -56,9 +58,19 @@
                         <div class="d-flex flex-wrap gap-2">
                             @foreach (var attachment in Model.Attachments.Where(a => a.CommentId == null))
                             {
-                                <a href="@attachment.FilePath" target="_blank">
-                                    <img src="@attachment.FilePath" alt="@attachment.FileName" class="img-thumbnail shadow-sm" style="max-height: 120px; object-fit: cover;" />
-                                </a>
+                                var dlUrl = Url.Action("DownloadAttachment", "Tickets", new { id = attachment.Id });
+                                if (TicketService.IsImageFile(attachment.FileName))
+                                {
+                                    <a href="@dlUrl" target="_blank" title="@attachment.FileName">
+                                        <img src="@dlUrl" alt="@attachment.FileName" class="img-thumbnail shadow-sm" style="max-height: 120px; object-fit: cover;" />
+                                    </a>
+                                }
+                                else
+                                {
+                                    <a href="@dlUrl" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center shadow-sm">
+                                        <i class="bi bi-file-earmark-arrow-down me-1"></i> @attachment.FileName
+                                    </a>
+                                }
                             }
                         </div>
                     </div>
@@ -95,7 +107,8 @@
                         bool commentUserHasPic = false;
                         if (!string.IsNullOrEmpty(comment.User?.ProfilePicturePath))
                         {
-                            var picPath = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "wwwroot", comment.User.ProfilePicturePath.TrimStart('/'));
+                            var webRoot = WebHostEnvironment.WebRootPath ?? System.IO.Path.Combine(WebHostEnvironment.ContentRootPath, "wwwroot");
+                            var picPath = System.IO.Path.Combine(webRoot, comment.User.ProfilePicturePath.TrimStart('/').Replace('/', System.IO.Path.DirectorySeparatorChar));
                             if (System.IO.File.Exists(picPath))
                             {
                                 commentUserHasPic = true;
@@ -139,11 +152,21 @@
                                     @if (comment.Attachments != null && comment.Attachments.Any())
                                     {
                                         <div class="mt-2 d-flex flex-wrap gap-2">
-                                            @foreach (var img in comment.Attachments)
+                                            @foreach (var att in comment.Attachments)
                                             {
-                                                <a href="@img.FilePath" target="_blank">
-                                                    <img src="@img.FilePath" class="img-thumbnail" style="max-height: 80px; object-fit: cover;">
-                                                </a>
+                                                var dlUrl = Url.Action("DownloadAttachment", "Tickets", new { id = att.Id });
+                                                if (TicketService.IsImageFile(att.FileName))
+                                                {
+                                                    <a href="@dlUrl" target="_blank" title="@att.FileName">
+                                                        <img src="@dlUrl" alt="@att.FileName" class="img-thumbnail" style="max-height: 80px; object-fit: cover;">
+                                                    </a>
+                                                }
+                                                else
+                                                {
+                                                    <a href="@dlUrl" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+                                                        <i class="bi bi-file-earmark-arrow-down me-1"></i> @att.FileName
+                                                    </a>
+                                                }
                                             }
                                         </div>
                                     }
@@ -183,7 +206,7 @@
                                     <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
                                         <i class="bi bi-paperclip me-1"></i> Choose Files
                                     </label>
-                                    <input type="file" id="replyFiles" name="replyFiles" multiple accept="image/*" class="d-none" onchange="updateFileLabel(this)" />
+                                    <input type="file" id="replyFiles" name="replyFiles" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.log,.csv,.docx,.xlsx" class="d-none" onchange="updateFileLabel(this)" />
                                     <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
                                 </div>
 
@@ -514,15 +537,28 @@
 
             if (res.attachments && res.attachments.length > 0) {
                 var $attachmentsDiv = $('<div>').addClass('mt-2 d-flex flex-wrap gap-2');
-                res.attachments.forEach(function (path) {
-                    var $link = $('<a>').attr('href', path).attr('target', '_blank');
-                    $link.append(
-                        $('<img>')
-                            .attr('src', path)
-                            .addClass('img-thumbnail')
-                            .css({ maxHeight: '80px', objectFit: 'cover' })
-                    );
-                    $attachmentsDiv.append($link);
+                res.attachments.forEach(function (att) {
+                    var url = typeof att === 'string' ? att : att.url;
+                    var fileName = typeof att === 'string' ? 'attachment' : (att.fileName || 'attachment');
+                    var isImg = typeof att === 'string' ? true : Boolean(att.isImage);
+                    if (isImg) {
+                        var $link = $('<a>').attr('href', url).attr('target', '_blank').attr('title', fileName);
+                        $link.append(
+                            $('<img>')
+                                .attr('src', url)
+                                .attr('alt', fileName)
+                                .addClass('img-thumbnail')
+                                .css({ maxHeight: '80px', objectFit: 'cover' })
+                        );
+                        $attachmentsDiv.append($link);
+                    } else {
+                        var $fileLink = $('<a>')
+                            .attr('href', url)
+                            .addClass('btn btn-outline-secondary btn-sm d-inline-flex align-items-center')
+                            .append($('<i>').addClass('bi bi-file-earmark-arrow-down me-1'))
+                            .append(document.createTextNode(fileName));
+                        $attachmentsDiv.append($fileLink);
+                    }
                 });
                 $bubble.append($attachmentsDiv);
             }

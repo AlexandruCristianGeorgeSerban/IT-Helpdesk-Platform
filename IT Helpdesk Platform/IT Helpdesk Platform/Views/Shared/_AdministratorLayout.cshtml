@@ -1,6 +1,7 @@
-﻿@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity
 @using IT_Helpdesk_Platform.Models
 @inject UserManager<User> UserManager
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment WebHostEnvironment
 
 <!DOCTYPE html>
 <html lang="en">
@@ -43,7 +44,8 @@
             bool hasProfilePic = false;
             if (!string.IsNullOrEmpty(currentUser?.ProfilePicturePath))
             {
-                var physicalPath = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "wwwroot", currentUser.ProfilePicturePath.TrimStart('/'));
+                var webRoot = WebHostEnvironment.WebRootPath ?? System.IO.Path.Combine(WebHostEnvironment.ContentRootPath, "wwwroot");
+                var physicalPath = System.IO.Path.Combine(webRoot, currentUser.ProfilePicturePath.TrimStart('/').Replace('/', System.IO.Path.DirectorySeparatorChar));
                 if (System.IO.File.Exists(physicalPath))
                 {
                     hasProfilePic = true;

@@ -1,4 +1,5 @@
-﻿@model IT_Helpdesk_Platform.Models.User
+@model IT_Helpdesk_Platform.Models.User
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment WebHostEnvironment
 
 @{
     ViewData["Title"] = "My Profile";
@@ -36,7 +37,8 @@
     bool hasProfilePic = false;
     if (!string.IsNullOrEmpty(Model.ProfilePicturePath))
     {
-        var physicalPath = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "wwwroot", Model.ProfilePicturePath.TrimStart('/'));
+        var webRoot = WebHostEnvironment.WebRootPath ?? System.IO.Path.Combine(WebHostEnvironment.ContentRootPath, "wwwroot");
+        var physicalPath = System.IO.Path.Combine(webRoot, Model.ProfilePicturePath.TrimStart('/').Replace('/', System.IO.Path.DirectorySeparatorChar));
         if (System.IO.File.Exists(physicalPath))
         {
             hasProfilePic = true;
@@ -145,6 +147,14 @@
                     {
                         <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
                             <i class="bi bi-check-circle-fill me-2"></i> @TempData["ProfileSuccess"]
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    }
+
+                    @if (TempData["ProfileError"] != null)
+                    {
+                        <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+                            <i class="bi bi-exclamation-triangle-fill me-2"></i> @TempData["ProfileError"]
                             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                         </div>
                     }

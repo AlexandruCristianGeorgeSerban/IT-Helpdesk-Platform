@@ -1,11 +1,14 @@
 using IT_Helpdesk_Platform.Hubs;
 using IT_Helpdesk_Platform.Models;
+using IT_Helpdesk_Platform.Services;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
 
 namespace IT_Helpdesk_Platform.Controllers
@@ -19,6 +22,7 @@ namespace IT_Helpdesk_Platform.Controllers
         private readonly IRecommendationService _recommendationService;
         private readonly ITicketPredictionService _predictionService;
         private readonly IHubContext<TicketHub> _hubContext;
+        private readonly IWebHostEnvironment _env;
 
         public TicketsController(
             ITicketService ticketService,
@@ -26,7 +30,8 @@ namespace IT_Helpdesk_Platform.Controllers
             UserManager<User> userManager,
             IRecommendationService recommendationService,
             ITicketPredictionService predictionService,
-            IHubContext<TicketHub> hubContext)
+            IHubContext<TicketHub> hubContext,
+            IWebHostEnvironment env)
         {
             _ticketService = ticketService;
             _categoryService = categoryService;
@@ -34,6 +39,7 @@ namespace IT_Helpdesk_Platform.Controllers
             _recommendationService = recommendationService;
             _predictionService = predictionService;
             _hubContext = hubContext;
+            _env = env;
         }
 
         [Authorize(Roles = "Admin")]
@@ -69,6 +75,17 @@ namespace IT_Helpdesk_Platform.Controllers
 
             if (ModelState.IsValid)
             {
+                try
+                {
+                    _ticketService.ValidateAttachments(Attachments);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    ModelState.AddModelError(string.Empty, ex.Message);
+                    await PopulateDropdownsAsync(ticket);
+                    return View(ticket);
+                }
+
                 ticket.CreatedAt = DateTime.UtcNow;
                 _ticketService.ApplyStatusTransition(ticket, ticket.Status ?? "Open");
 
@@ -211,6 +228,17 @@ namespace IT_Helpdesk_Platform.Controllers
 
             if (ModelState.IsValid)
             {
+                try
+                {
+                    _ticketService.ValidateAttachments(Request.Form.Files);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    ModelState.AddModelError(string.Empty, ex.Message);
+                    await PopulateDropdownsAsync();
+                    return View(model);
+                }
+
                 var currentUser = await _userManager.GetUserAsync(User);
 
                 var ticket = new Ticket
@@ -257,6 +285,7 @@ namespace IT_Helpdesk_Platform.Controllers
         }
 
         [HttpGet]
+        [Authorize(Roles = "Admin, Agent")]
         public async Task<JsonResult> GetLeastLoadedAgent(int? categoryId)
         {
             var agent = await _ticketService.GetLeastLoadedAgentAsync(categoryId);
@@ -270,6 +299,49 @@ namespace IT_Helpdesk_Platform.Controllers
                 agentName = $"{agent.FirstName} {agent.LastName}",
                 workload = workload
             });
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> DownloadAttachment(int id)
+        {
+            var attachment = await _ticketService.GetAttachmentByIdAsync(id);
+            if (attachment == null || attachment.Ticket == null) return NotFound();
+
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser == null) return Challenge();
+
+            bool isStaff = currentUser.Role == "Admin" || currentUser.Role == "Agent";
+            if (!isStaff && attachment.Ticket.RequesterId != currentUser.Id)
+            {
+                return Forbid();
+            }
+
+            // NFR-02: Clients cannot access attachments uploaded inside internal technician notes
+            if (!isStaff && attachment.Comment != null && attachment.Comment.IsInternal)
+            {
+                return Forbid();
+            }
+
+            var physicalPath = TicketService.ResolveAttachmentPhysicalPath(attachment.FilePath, _env);
+            if (physicalPath == null || !System.IO.File.Exists(physicalPath))
+            {
+                return NotFound();
+            }
+
+            var provider = new FileExtensionContentTypeProvider();
+            if (!provider.TryGetContentType(attachment.FileName, out var contentType))
+            {
+                contentType = "application/octet-stream";
+            }
+
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+
+            if (TicketService.IsImageFile(attachment.FileName))
+            {
+                return PhysicalFile(physicalPath, contentType);
+            }
+
+            return PhysicalFile(physicalPath, contentType, Path.GetFileName(attachment.FileName));
         }
 
         public async Task<IActionResult> ViewTicket(int id)
@@ -368,6 +440,18 @@ namespace IT_Helpdesk_Platform.Controllers
                 return Json(new { success = false, message = "Unauthorized: You cannot comment on someone else's ticket." });
             }
 
+            if (files != null && files.Count > 0)
+            {
+                try
+                {
+                    _ticketService.ValidateAttachments(files);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return Json(new { success = false, message = ex.Message });
+                }
+            }
+
             bool finalIsInternal = isStaff && isInternal;
 
             var comment = new Comment
@@ -381,14 +465,23 @@ namespace IT_Helpdesk_Platform.Controllers
 
             await _ticketService.AddCommentAsync(comment);
 
-            var uploadedFilePaths = files != null && files.Count > 0
+            var uploadedAttachments = files != null && files.Count > 0
                 ? await _ticketService.ProcessAttachmentsAsync(ticketId, files, comment.Id)
-                : new List<string>();
+                : new List<Attachment>();
+
+            var attachmentDtos = uploadedAttachments.Select(a => new
+            {
+                id = a.Id,
+                fileName = a.FileName,
+                url = Url.Action("DownloadAttachment", "Tickets", new { id = a.Id }) ?? $"/Tickets/DownloadAttachment/{a.Id}",
+                isImage = TicketService.IsImageFile(a.FileName)
+            }).ToList();
 
             string validProfilePic = "";
             if (!string.IsNullOrEmpty(user.ProfilePicturePath))
             {
-                string picPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", user.ProfilePicturePath.TrimStart('/'));
+                var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+                string picPath = Path.Combine(webRoot, user.ProfilePicturePath.TrimStart('/').Replace('/', Path.DirectorySeparatorChar));
                 if (System.IO.File.Exists(picPath))
                 {
                     validProfilePic = user.ProfilePicturePath;
@@ -407,7 +500,7 @@ namespace IT_Helpdesk_Platform.Controllers
                 isInternal = finalIsInternal,
                 profilePic = validProfilePic,
                 isOwn = true,
-                attachments = uploadedFilePaths
+                attachments = attachmentDtos
             };
 
             if (finalIsInternal)
