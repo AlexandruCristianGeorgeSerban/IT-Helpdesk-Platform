@@ -149,6 +149,14 @@
                         </div>
                     }
 
+                    @if (TempData["ProfileError"] != null)
+                    {
+                        <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+                            <i class="bi bi-exclamation-triangle-fill me-2"></i> @TempData["ProfileError"]
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    }
+
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label text-body-secondary small fw-bold">FIRST NAME</label>

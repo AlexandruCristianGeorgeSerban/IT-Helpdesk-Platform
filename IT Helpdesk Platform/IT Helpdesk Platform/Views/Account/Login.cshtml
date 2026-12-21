@@ -234,23 +234,25 @@
                     data: formData,
                     success: function (response) {
                         if (response.success) {
-                            // 1. Hide all form inputs to make room for the success message
+                            // 1. Hide form inputs and show confirmation banner
                             $('#registerForm .row, #registerForm .mb-3, #registerForm .mb-4').slideUp();
-                            
-                            // 2. Display a prominent and styled success message
+
                             $errorDiv.removeClass('alert-danger d-none alert-sm')
                                     .addClass('alert-success text-center p-4 fs-5')
-                                    .html('<i class="bi bi-check-circle-fill text-success" style="font-size: 3rem;"></i><br><br>Account created successfully!<br><small class="text-muted fs-6">Please verify your account to proceed.</small>');
-    
-                            // 3. Transform the Register button into a Verification button
+                                    .html('<i class="bi bi-check-circle-fill text-success" style="font-size: 3rem;"></i><br><br>Account created successfully!<br><small class="text-muted fs-6">Redirecting to your dashboard...</small>');
+
+                            // 2. Offer an immediate navigation button (avoids posting stale pre-login antiforgery token)
                             $btn.prop('disabled', false)
-                                .removeClass('btn-primary').addClass('btn-warning btn-lg mt-3')
-                                .html('Verify Account Now <i class="bi bi-shield-check ms-2"></i>')
-                                // Unbind previous "submit" events and add the verification logic
-                                .off('click').on('click', function(e) {
+                                .removeClass('btn-primary').addClass('btn-success btn-lg mt-3')
+                                .html('Continue to Dashboard <i class="bi bi-arrow-right ms-2"></i>')
+                                .off('click').on('click', function (e) {
                                     e.preventDefault();
-                                    verifyAccountSimulated(response.email, response.redirectUrl, $btn, $errorDiv);
+                                    window.location.href = response.redirectUrl;
                                 });
+
+                            setTimeout(function () {
+                                window.location.href = response.redirectUrl;
+                            }, 1000);
 
                         } else {
                             // Display backend errors (e.g. duplicate email)
