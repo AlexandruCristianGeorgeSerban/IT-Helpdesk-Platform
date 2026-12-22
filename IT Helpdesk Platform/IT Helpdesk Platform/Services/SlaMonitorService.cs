@@ -188,11 +188,11 @@ namespace IT_Helpdesk_Platform.Services
                     level = isBreached ? "danger" : "warning"
                 };
 
-                // Target the responsible agent + administrators rather than broadcasting to unrelated agents
+                // Target the responsible agent (honoring PushNotificationsEnabled) + administrators rather than broadcasting to unrelated agents
                 if (ticket.AssignedAgentId.HasValue)
                 {
                     await _hubContext.Clients
-                        .Groups(TicketHub.UserGroupName(ticket.AssignedAgentId.Value), TicketHub.AdminAlertsGroup)
+                        .Groups(TicketHub.UserToastGroupName(ticket.AssignedAgentId.Value), TicketHub.AdminAlertsGroup)
                         .SendAsync("ReceiveToastNotification", alertPayload, cancellationToken);
                 }
                 else
