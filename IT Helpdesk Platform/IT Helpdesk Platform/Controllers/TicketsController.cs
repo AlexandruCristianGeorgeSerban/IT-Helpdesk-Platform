@@ -107,6 +107,15 @@ namespace IT_Helpdesk_Platform.Controllers
 
                 await _ticketService.ProcessAttachmentsAsync(ticket.Id, Attachments);
 
+                var currentAdmin = await _userManager.GetUserAsync(User);
+                await NotifyTicketPartiesAsync(
+                    ticket,
+                    $"New Ticket #{ticket.Id}",
+                    $"{ticket.Title} ({ticket.Priority} priority)",
+                    "info",
+                    notifyAdminAndUnassigned: true,
+                    excludeUserId: currentAdmin?.Id);
+
                 return RedirectToAction(nameof(Index));
             }
 
@@ -139,9 +148,14 @@ namespace IT_Helpdesk_Platform.Controllers
                 try
                 {
                     var existing = await _ticketService.GetTicketDetailsAsync(id);
+                    if (existing != null)
+                    {
+                        ticket.SlaEscalationStage = existing.SlaEscalationStage;
+                    }
                     if (existing != null && !string.Equals(existing.Priority, ticket.Priority, StringComparison.OrdinalIgnoreCase))
                     {
                         ticket.DueDate = _ticketService.CalculateDueDate(ticket.Priority, existing.CreatedAt);
+                        TicketService.ResetSlaStageIfSafe(ticket);
                     }
 
                     _ticketService.ApplyStatusTransition(
@@ -151,7 +165,27 @@ namespace IT_Helpdesk_Platform.Controllers
                         existing?.ResolvedAt,
                         existing?.ClosedAt);
 
+                    string? previousStatus = existing?.Status;
+                    string? previousPriority = existing?.Priority;
+                    int? previousAgentId = existing?.AssignedAgentId;
+                    int? previousCategoryId = existing?.CategoryId;
+
                     await _ticketService.UpdateTicketAsync(ticket);
+
+                    var actor = await _userManager.GetUserAsync(User);
+                    var changes = await BuildTicketChangeSummaryAsync(previousStatus, ticket.Status, previousPriority, ticket.Priority, previousAgentId, ticket.AssignedAgentId, previousCategoryId, ticket.CategoryId);
+                    if (changes.Count > 0 && actor != null)
+                    {
+                        await AddAndBroadcastSystemCommentAsync(ticket.Id, actor, $"Ticket updated by {actor.FirstName} {actor.LastName}: {string.Join("; ", changes)}.");
+                    }
+
+                    await BroadcastTicketUpdateAsync(ticket);
+                    await NotifyTicketPartiesAsync(
+                        ticket,
+                        $"Ticket #{ticket.Id} Updated",
+                        $"Status: {ticket.Status} • Priority: {ticket.Priority}",
+                        "info",
+                        excludeUserId: actor?.Id);
                 }
                 catch (DbUpdateConcurrencyException)
                 {
@@ -635,6 +669,15 @@ namespace IT_Helpdesk_Platform.Controllers
             ClearTicketNavigationProperties(ticket);
             await _ticketService.UpdateTicketAsync(ticket);
 
+            string csatLog = ticket.ResolvedAt.HasValue
+                ? (satisfactionRating.HasValue
+                    ? $"Ticket marked resolved and closed by {user.FirstName} {user.LastName} with CSAT rating {satisfactionRating.Value}/5."
+                    : $"Ticket marked resolved and closed by {user.FirstName} {user.LastName}.")
+                : (satisfactionRating.HasValue
+                    ? $"Ticket closed by {user.FirstName} {user.LastName} with CSAT rating {satisfactionRating.Value}/5."
+                    : $"Ticket closed by {user.FirstName} {user.LastName}.");
+            await AddAndBroadcastSystemCommentAsync(ticket.Id, user, csatLog);
+
             await BroadcastTicketUpdateAsync(ticket);
             string notifyMessage = ticket.ResolvedAt.HasValue
                 ? (satisfactionRating.HasValue
@@ -666,7 +709,7 @@ namespace IT_Helpdesk_Platform.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> ReopenTicket(int ticketId)
+        public async Task<IActionResult> ReopenTicket(int ticketId, string? returnTo = null)
         {
             var ticket = await _ticketService.GetTicketDetailsAsync(ticketId);
             if (ticket == null) return NotFound();
@@ -682,9 +725,15 @@ namespace IT_Helpdesk_Platform.Controllers
 
             string targetStatus = ticket.AssignedAgentId.HasValue ? "In Progress" : "Open";
             _ticketService.ApplyStatusTransition(ticket, targetStatus, ticket.Status, ticket.ResolvedAt, ticket.ClosedAt);
+            if (ticket.SlaEscalationStage != 0)
+            {
+                TicketService.ResetSlaStageIfSafe(ticket);
+            }
 
             ClearTicketNavigationProperties(ticket);
             await _ticketService.UpdateTicketAsync(ticket);
+
+            await AddAndBroadcastSystemCommentAsync(ticket.Id, user, $"Ticket reopened by {user.FirstName} {user.LastName}. Status reverted to {targetStatus}.");
 
             await BroadcastTicketUpdateAsync(ticket);
             await NotifyTicketPartiesAsync(
@@ -702,13 +751,17 @@ namespace IT_Helpdesk_Platform.Controllers
             }
 
             TempData["SuccessMessage"] = successMsg;
+            if (string.Equals(returnTo, "Details", StringComparison.OrdinalIgnoreCase) && User.IsInRole("Admin"))
+            {
+                return RedirectToAction(nameof(Details), new { id = ticketId });
+            }
             return RedirectToAction("ViewTicket", new { id = ticketId });
         }
 
         [HttpPost]
         [Authorize(Roles = "Admin, Agent")]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateTicketStatus(int TicketId, string Status, string Priority, int? AssignedAgentId, int? CategoryId = null, int? DepartmentId = null)
+        public async Task<IActionResult> UpdateTicketStatus(int TicketId, string Status, string Priority, int? AssignedAgentId, int? CategoryId = null, int? DepartmentId = null, string? returnTo = null)
         {
             var ticket = await _ticketService.GetTicketDetailsAsync(TicketId);
             if (ticket == null) return NotFound();
@@ -720,12 +773,19 @@ namespace IT_Helpdesk_Platform.Controllers
                     return Json(new { success = false, message = "Invalid status or priority value." });
                 }
                 TempData["ErrorMessage"] = "Invalid status or priority value.";
+                if (string.Equals(returnTo, "Details", StringComparison.OrdinalIgnoreCase) && User.IsInRole("Admin"))
+                {
+                    return RedirectToAction(nameof(Details), new { id = TicketId });
+                }
                 return RedirectToAction("ViewTicket", new { id = TicketId });
             }
 
             var actor = await _userManager.GetUserAsync(User);
             bool priorityChanged = !string.Equals(ticket.Priority, Priority, StringComparison.OrdinalIgnoreCase);
             string? previousStatus = ticket.Status;
+            string? previousPriority = ticket.Priority;
+            int? previousAgentId = ticket.AssignedAgentId;
+            int? previousCategoryId = ticket.CategoryId;
             DateTime? previousResolvedAt = ticket.ResolvedAt;
             DateTime? previousClosedAt = ticket.ClosedAt;
 
@@ -754,11 +814,18 @@ namespace IT_Helpdesk_Platform.Controllers
             if (priorityChanged || !ticket.DueDate.HasValue)
             {
                 ticket.DueDate = _ticketService.CalculateDueDate(Priority, ticket.CreatedAt);
+                TicketService.ResetSlaStageIfSafe(ticket);
             }
 
             ClearTicketNavigationProperties(ticket);
 
             await _ticketService.UpdateTicketAsync(ticket);
+
+            var changes = await BuildTicketChangeSummaryAsync(previousStatus, ticket.Status, previousPriority, ticket.Priority, previousAgentId, ticket.AssignedAgentId, previousCategoryId, ticket.CategoryId);
+            if (changes.Count > 0 && actor != null)
+            {
+                await AddAndBroadcastSystemCommentAsync(ticket.Id, actor, $"Ticket updated by {actor.FirstName} {actor.LastName}: {string.Join("; ", changes)}.");
+            }
 
             await BroadcastTicketUpdateAsync(ticket);
             await NotifyTicketPartiesAsync(
@@ -775,18 +842,102 @@ namespace IT_Helpdesk_Platform.Controllers
             }
 
             TempData["SuccessMessage"] = successMsg;
+            if (string.Equals(returnTo, "Details", StringComparison.OrdinalIgnoreCase) && User.IsInRole("Admin"))
+            {
+                return RedirectToAction(nameof(Details), new { id = TicketId });
+            }
             return RedirectToAction("ViewTicket", new { id = TicketId });
         }
 
-        private async Task BroadcastTicketUpdateAsync(Ticket ticket)
+        private async Task<List<string>> BuildTicketChangeSummaryAsync(
+            string? oldStatus,
+            string? newStatus,
+            string? oldPriority,
+            string? newPriority,
+            int? oldAgentId,
+            int? newAgentId,
+            int? oldCategoryId = null,
+            int? newCategoryId = null)
         {
-            await _hubContext.Clients.Groups(TicketHub.PublicGroupName(ticket.Id), TicketHub.StaffGroupName(ticket.Id))
-                .SendAsync("ReceiveTicketUpdate", new
+            var changes = new List<string>();
+            if (!string.Equals(oldStatus, newStatus, StringComparison.OrdinalIgnoreCase))
+            {
+                changes.Add($"Status changed from '{oldStatus ?? "None"}' to '{newStatus ?? "None"}'");
+            }
+            if (!string.Equals(oldPriority, newPriority, StringComparison.OrdinalIgnoreCase))
+            {
+                changes.Add($"Priority changed from '{oldPriority ?? "None"}' to '{newPriority ?? "None"}'");
+            }
+            if (oldCategoryId.HasValue && newCategoryId.HasValue && oldCategoryId.Value != newCategoryId.Value)
+            {
+                var oldCat = _categoryService.GetCategoryById(oldCategoryId.Value)?.Name ?? $"#{oldCategoryId.Value}";
+                var newCat = _categoryService.GetCategoryById(newCategoryId.Value)?.Name ?? $"#{newCategoryId.Value}";
+                changes.Add($"Category changed from '{oldCat}' to '{newCat}'");
+            }
+            if (oldAgentId != newAgentId)
+            {
+                string oldName = "Unassigned";
+                string newName = "Unassigned";
+                if (oldAgentId.HasValue)
                 {
-                    ticketId = ticket.Id,
-                    status = ticket.Status,
-                    priority = ticket.Priority
+                    var oldAgent = await _userManager.FindByIdAsync(oldAgentId.Value.ToString());
+                    if (oldAgent != null) oldName = $"{oldAgent.FirstName} {oldAgent.LastName}".Trim();
+                }
+                if (newAgentId.HasValue)
+                {
+                    var newAgent = await _userManager.FindByIdAsync(newAgentId.Value.ToString());
+                    if (newAgent != null) newName = $"{newAgent.FirstName} {newAgent.LastName}".Trim();
+                }
+                changes.Add($"Assigned agent changed from '{oldName}' to '{newName}'");
+            }
+            return changes;
+        }
+
+        private async Task AddAndBroadcastSystemCommentAsync(int ticketId, User actor, string message)
+        {
+            var text = message.StartsWith("[System]", StringComparison.Ordinal)
+                ? message
+                : $"[System] {message}";
+
+            var comment = new Comment
+            {
+                TicketId = ticketId,
+                UserId = actor.Id,
+                Text = text,
+                CreatedAt = DateTime.UtcNow,
+                IsInternal = false
+            };
+
+            await _ticketService.AddCommentAsync(comment);
+
+            await _hubContext.Clients
+                .Groups(TicketHub.PublicGroupName(ticketId), TicketHub.StaffGroupName(ticketId))
+                .SendAsync("ReceiveComment", new
+                {
+                    success = true,
+                    commentId = comment.Id,
+                    ticketId,
+                    userName = "System Notification",
+                    date = comment.CreatedAt.ToString("MMM dd, yyyy, HH:mm"),
+                    text = comment.Text,
+                    role = "System",
+                    isSystem = true,
+                    isInternal = false,
+                    profilePic = "",
+                    attachments = Array.Empty<object>()
                 });
+        }
+
+        private async Task BroadcastTicketUpdateAsync(Ticket ticket, string? assignedAgentName = null)
+        {
+            if (assignedAgentName == null && ticket.AssignedAgentId.HasValue)
+            {
+                var agent = await _userManager.FindByIdAsync(ticket.AssignedAgentId.Value.ToString());
+                assignedAgentName = agent != null ? $"{agent.FirstName} {agent.LastName}".Trim() : "Unassigned";
+            }
+
+            await _hubContext.Clients.Groups(TicketHub.PublicGroupName(ticket.Id), TicketHub.StaffGroupName(ticket.Id))
+                .SendAsync("ReceiveTicketUpdate", TicketService.BuildLiveTicketUpdatePayload(ticket, assignedAgentName));
         }
 
         private async Task NotifyTicketPartiesAsync(
@@ -807,7 +958,7 @@ namespace IT_Helpdesk_Platform.Controllers
 
             if (ticket.RequesterId.HasValue && ticket.RequesterId.Value != excludeUserId)
             {
-                await _hubContext.Clients.Group(TicketHub.UserGroupName(ticket.RequesterId.Value))
+                await _hubContext.Clients.Group(TicketHub.UserToastGroupName(ticket.RequesterId.Value))
                     .SendAsync("ReceiveToastNotification", notification);
             }
 
@@ -815,7 +966,7 @@ namespace IT_Helpdesk_Platform.Controllers
                 ticket.AssignedAgentId.Value != excludeUserId &&
                 ticket.AssignedAgentId != ticket.RequesterId)
             {
-                await _hubContext.Clients.Group(TicketHub.UserGroupName(ticket.AssignedAgentId.Value))
+                await _hubContext.Clients.Group(TicketHub.UserToastGroupName(ticket.AssignedAgentId.Value))
                     .SendAsync("ReceiveToastNotification", notification);
             }
 
@@ -849,6 +1000,28 @@ namespace IT_Helpdesk_Platform.Controllers
 
         private object BuildCommentPayload(Comment comment, User? author, List<object> attachments)
         {
+            bool isSystem = !string.IsNullOrEmpty(comment.Text) &&
+                            comment.Text.StartsWith("[System]", StringComparison.Ordinal);
+
+            if (isSystem)
+            {
+                return new
+                {
+                    success = true,
+                    commentId = comment.Id,
+                    ticketId = comment.TicketId,
+                    userName = "System Notification",
+                    date = comment.CreatedAt.ToString("MMM dd, yyyy, HH:mm"),
+                    text = comment.Text ?? "",
+                    role = "System",
+                    isSystem = true,
+                    isInternal = false,
+                    profilePic = "",
+                    isOwn = false,
+                    attachments
+                };
+            }
+
             string validProfilePic = "";
             if (!string.IsNullOrEmpty(author?.ProfilePicturePath))
             {
@@ -869,6 +1042,7 @@ namespace IT_Helpdesk_Platform.Controllers
                 date = comment.CreatedAt.ToString("MMM dd, yyyy, HH:mm"),
                 text = comment.Text ?? "",
                 role = author?.Role ?? "User",
+                isSystem = false,
                 isInternal = comment.IsInternal,
                 profilePic = validProfilePic,
                 isOwn = true,

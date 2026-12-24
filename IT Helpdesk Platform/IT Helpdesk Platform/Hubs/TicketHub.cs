@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.SignalR;
 
 namespace IT_Helpdesk_Platform.Hubs
@@ -12,15 +14,18 @@ namespace IT_Helpdesk_Platform.Hubs
     public class TicketHub : Hub
     {
         private readonly ITicketService _ticketService;
+        private readonly UserManager<User> _userManager;
 
-        public TicketHub(ITicketService ticketService)
+        public TicketHub(ITicketService ticketService, UserManager<User> userManager)
         {
             _ticketService = ticketService;
+            _userManager = userManager;
         }
 
         public static string PublicGroupName(int ticketId) => $"ticket-{ticketId}-public";
         public static string StaffGroupName(int ticketId) => $"ticket-{ticketId}-staff";
         public static string UserGroupName(int userId) => $"user-{userId}";
+        public static string UserToastGroupName(int userId) => $"user-toast-{userId}";
         public const string AdminAlertsGroup = "admin-alerts";
         public const string StaffAlertsGroup = "staff-alerts";
 
@@ -29,16 +34,22 @@ namespace IT_Helpdesk_Platform.Hubs
             if (int.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out int userId))
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, UserGroupName(userId));
-            }
 
-            if (Context.User?.IsInRole("Admin") == true)
-            {
-                await Groups.AddToGroupAsync(Context.ConnectionId, AdminAlertsGroup);
-            }
+                var user = await _userManager.FindByIdAsync(userId.ToString());
+                if (user?.PushNotificationsEnabled == true)
+                {
+                    await Groups.AddToGroupAsync(Context.ConnectionId, UserToastGroupName(userId));
 
-            if (Context.User?.IsInRole("Admin") == true || Context.User?.IsInRole("Agent") == true)
-            {
-                await Groups.AddToGroupAsync(Context.ConnectionId, StaffAlertsGroup);
+                    if (Context.User?.IsInRole("Admin") == true)
+                    {
+                        await Groups.AddToGroupAsync(Context.ConnectionId, AdminAlertsGroup);
+                        await Groups.AddToGroupAsync(Context.ConnectionId, StaffAlertsGroup);
+                    }
+                    else if (Context.User?.IsInRole("Agent") == true)
+                    {
+                        await Groups.AddToGroupAsync(Context.ConnectionId, StaffAlertsGroup);
+                    }
+                }
             }
 
             await base.OnConnectedAsync();

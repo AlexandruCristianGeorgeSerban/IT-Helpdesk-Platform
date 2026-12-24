@@ -43,7 +43,7 @@
     <div class="row">
         <div class="col-md-8">
             <div class="content-card shadow-sm p-4 bg-white rounded position-relative mb-4">
-                <span class="position-absolute top-0 end-0 translate-middle-y badge rounded-pill @statusBadge fs-6 px-4 py-2 shadow border border-white border-3" style="margin-right: 20px;">
+                <span id="adminStatusBadge" class="position-absolute top-0 end-0 translate-middle-y badge rounded-pill @statusBadge fs-6 px-4 py-2 shadow border border-white border-3" style="margin-right: 20px;">
                     @Model.Status
                 </span>
 
@@ -84,7 +84,7 @@
 
                             <dt class="col-sm-5 text-muted mb-2">Priority</dt>
                             <dd class="col-sm-7 fw-bold mb-2">
-                                <span class="badge @prioBadge shadow-sm">@Model.Priority</span>
+                                <span id="adminPriorityBadge" class="badge @prioBadge shadow-sm">@Model.Priority</span>
                             </dd>
 
                             <dt class="col-sm-5 text-muted mb-2">Created</dt>
@@ -94,8 +94,8 @@
                             <dd class="col-sm-7 fw-bold">
                                 @if (Model.DueDate.HasValue)
                                 {
-                                    <div>@Model.DueDate.Value.ToString("MMM dd, yyyy HH:mm")</div>
-                                    <partial name="_SlaStatusBadge" model="Model" />
+                                    <div id="adminDueDateText">@Model.DueDate.Value.ToString("MMM dd, yyyy HH:mm")</div>
+                                    <span id="adminSlaBadgeWrapper"><partial name="_SlaStatusBadge" model="Model" /></span>
                                 }
                                 else
                                 {
@@ -137,7 +137,7 @@
                             <dd class="col-sm-7 fw-bold mb-2">@Model.Requester?.FirstName @Model.Requester?.LastName</dd>
 
                             <dt class="col-sm-5 text-muted">Assigned To</dt>
-                            <dd class="col-sm-7 fw-bold">
+                            <dd id="adminAssignedAgentName" class="col-sm-7 fw-bold">
                                 @(Model.AssignedAgent != null ? $"{Model.AssignedAgent.FirstName} {Model.AssignedAgent.LastName}" : "Unassigned")
                             </dd>
                         </dl>
@@ -151,6 +151,32 @@
                 <div id="adminChatThread" class="pe-2" style="max-height: 500px; overflow-y: auto;">
                     @foreach (var comment in Model.Comments?.OrderBy(c => c.CreatedAt) ?? Enumerable.Empty<Comment>())
                     {
+                        bool isSystemComment = !string.IsNullOrEmpty(comment.Text) && comment.Text.StartsWith("[System]", StringComparison.Ordinal);
+                        if (isSystemComment)
+                        {
+                            var systemText = comment.Text.Substring("[System]".Length).TrimStart(' ', ':');
+                            <div class="d-flex mb-4" data-comment-id="@comment.Id">
+                                <div class="flex-shrink-0">
+                                    <div class="bg-secondary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm" style="width: 45px; height: 45px;">
+                                        <i class="bi bi-robot"></i>
+                                    </div>
+                                </div>
+                                <div class="flex-grow-1 ms-3">
+                                    <div class="p-3 bg-light border rounded">
+                                        <div class="d-flex justify-content-between align-items-center mb-1">
+                                            <div>
+                                                <strong>System Notification</strong>
+                                                <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle ms-1">Audit Log</span>
+                                            </div>
+                                            <span class="text-muted small">@comment.CreatedAt.ToString("MMM dd, HH:mm")</span>
+                                        </div>
+                                        <p class="mb-0 text-dark">@systemText</p>
+                                    </div>
+                                </div>
+                            </div>
+                            continue;
+                        }
+
                         string bubbleBorder = comment.IsInternal
                             ? "border-warning border-2 bg-warning-subtle"
                             : (comment.User?.Role == "Admin" ? "border-danger border-2" : (comment.User?.Role == "Agent" ? "border-success border-2" : "border-secondary-subtle"));
@@ -164,7 +190,7 @@
                             if (System.IO.File.Exists(path)) hasPic = true;
                         }
 
-                        <div class="d-flex mb-4">
+                        <div class="d-flex mb-4" data-comment-id="@comment.Id">
                             <div class="flex-shrink-0">
                                 @if (hasPic)
                                 {
@@ -218,48 +244,44 @@
                     }
                 </div>
 
-                @if (isResolvedOrClosed)
-                {
-                    <div class="mt-4 pt-3 border-top text-center">
-                        <p class="text-muted mb-2">
-                            <i class="bi bi-lock-fill"></i>
-                            This ticket is @(Model.Status?.ToLower() ?? "closed") and locked for new replies.
-                        </p>
-                        <form asp-action="ReopenTicket" method="post" class="d-inline">
-                            <input type="hidden" name="ticketId" value="@Model.Id" />
-                            <button type="submit" class="btn btn-outline-warning btn-sm">
-                                <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen Ticket
-                            </button>
-                        </form>
+                <div id="adminLockedBanner" class="mt-4 pt-3 border-top text-center @(isResolvedOrClosed ? "" : "d-none")">
+                    <p class="text-muted mb-2">
+                        <i class="bi bi-lock-fill"></i>
+                        This ticket is <span id="adminLockedStatusText">@(Model.Status?.ToLower() ?? "closed")</span> and locked for new replies.
+                    </p>
+                    <form asp-action="ReopenTicket" method="post" class="d-inline">
+                        <input type="hidden" name="ticketId" value="@Model.Id" />
+                        <input type="hidden" name="returnTo" value="Details" />
+                        <button type="submit" class="btn btn-outline-warning btn-sm">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i> Reopen Ticket
+                        </button>
+                    </form>
+                </div>
+
+                <div id="adminReplyFormContainer" class="mt-4 pt-3 border-top @(isResolvedOrClosed ? "d-none" : "")">
+                    @Html.AntiForgeryToken()
+                    <div class="mb-2">
+                        <textarea id="adminCommentText" class="form-control border-primary" rows="2" placeholder="Type internal or public reply..."></textarea>
                     </div>
-                }
-                else
-                {
-                    <div class="mt-4 pt-3 border-top">
-                        @Html.AntiForgeryToken()
-                        <div class="mb-2">
-                            <textarea id="adminCommentText" class="form-control border-primary" rows="2" placeholder="Type internal or public reply..."></textarea>
-                        </div>
-                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                            <div class="d-flex align-items-center gap-3">
-                                <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
-                                    <i class="bi bi-paperclip me-1"></i> Add Files
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div class="d-flex align-items-center gap-3">
+                            <label for="replyFiles" class="btn btn-outline-secondary btn-sm mb-0" style="cursor: pointer;">
+                                <i class="bi bi-paperclip me-1"></i> Add Files
+                            </label>
+                            <input type="file" id="replyFiles" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.log,.csv,.docx,.xlsx" class="d-none" onchange="updateFileLabel(this)" />
+                            <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="adminIsInternalNote" checked>
+                                <label class="form-check-label small fw-bold text-warning-emphasis" for="adminIsInternalNote">
+                                    <i class="bi bi-eye-slash me-1"></i>Internal Note
                                 </label>
-                                <input type="file" id="replyFiles" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.log,.csv,.docx,.xlsx" class="d-none" onchange="updateFileLabel(this)" />
-                                <span id="fileChosenLabel" class="small text-muted mb-0">No file chosen</span>
-                                <div class="form-check form-switch mb-0">
-                                    <input class="form-check-input" type="checkbox" id="adminIsInternalNote" checked>
-                                    <label class="form-check-label small fw-bold text-warning-emphasis" for="adminIsInternalNote">
-                                        <i class="bi bi-eye-slash me-1"></i>Internal Note
-                                    </label>
-                                </div>
                             </div>
-                            <button class="btn btn-primary px-4 shadow-sm" onclick="sendAdminReply(@Model.Id)">
-                                <i class="bi bi-send-fill me-1"></i> Send
-                            </button>
                         </div>
+                        <button class="btn btn-primary px-4 shadow-sm" onclick="sendAdminReply(@Model.Id)">
+                            <i class="bi bi-send-fill me-1"></i> Send
+                        </button>
                     </div>
-                }
+                </div>
             </div>
         </div>
 
@@ -268,12 +290,13 @@
                 <h6 class="mb-3 fw-bold text-primary"><i class="bi bi-lightning-charge-fill me-2"></i>Quick Update</h6>
                 <form asp-action="UpdateTicketStatus" method="post">
                     <input type="hidden" name="TicketId" value="@Model.Id" />
-                    <input type="hidden" name="Priority" value="@Model.Priority" />
-                    <input type="hidden" name="AssignedAgentId" value="@Model.AssignedAgentId" />
+                    <input type="hidden" id="adminQuickPriorityInput" name="Priority" value="@Model.Priority" />
+                    <input type="hidden" id="adminQuickAgentInput" name="AssignedAgentId" value="@Model.AssignedAgentId" />
+                    <input type="hidden" name="returnTo" value="Details" />
                     
                     <div class="mb-3">
                         <label class="form-label small fw-bold text-muted">Ticket Status</label>
-                        <select name="Status" class="form-select shadow-none" asp-for="Status">
+                        <select id="adminQuickStatusSelect" name="Status" class="form-select shadow-none" asp-for="Status">
                             <option value="Open">Open</option>
                             <option value="In Progress">In Progress</option>
                             <option value="Resolved">Resolved</option>
@@ -300,6 +323,86 @@
             }
         }
 
+        function appendAdminChatMessage(res) {
+            if (res.commentId && document.querySelector('#adminChatThread [data-comment-id="' + res.commentId + '"]')) {
+                return;
+            }
+
+            var thread = document.getElementById('adminChatThread');
+            var isSystem = Boolean(res.isSystem) || res.role === 'System' || (typeof res.text === 'string' && res.text.indexOf('[System]') === 0);
+
+            if (isSystem) {
+                var cleanText = (res.text || '').replace(/^\[System\]\s*:?\s*/, '');
+                var $sysRow = $('<div>').addClass('d-flex mb-4').attr('data-comment-id', res.commentId || '')
+                    .append($('<div>').addClass('flex-shrink-0')
+                        .append($('<div>').addClass('bg-secondary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm')
+                            .css({ width: '45px', height: '45px' })
+                            .append($('<i>').addClass('bi bi-robot'))))
+                    .append($('<div>').addClass('flex-grow-1 ms-3')
+                        .append($('<div>').addClass('p-3 bg-light border rounded')
+                            .append($('<div>').addClass('d-flex justify-content-between align-items-center mb-1')
+                                .append($('<div>')
+                                    .append($('<strong>').text('System Notification'))
+                                    .append(' ').append($('<span>').addClass('badge bg-secondary-subtle text-secondary border border-secondary-subtle ms-1').text('Audit Log')))
+                                .append($('<span>').addClass('text-muted small').text(res.date || '')))
+                            .append($('<p>').addClass('mb-0 text-dark').text(cleanText))));
+                $('#adminChatThread').append($sysRow);
+                if (thread) thread.scrollTop = thread.scrollHeight;
+                return;
+            }
+
+            var bubbleBorder = res.isInternal
+                ? 'border-warning border-2 bg-warning-subtle'
+                : (res.role === 'Admin' ? 'border-danger border-2' : (res.role === 'Agent' ? 'border-success border-2' : 'border-secondary-subtle'));
+            var avatarBg = res.role === 'Admin' ? 'bg-danger' : (res.role === 'Agent' ? 'bg-success' : 'bg-primary');
+
+            var $avatar = $('<div>').addClass('flex-shrink-0');
+            if (res.profilePic) {
+                $avatar.append($('<img>').attr('src', res.profilePic).attr('alt', 'Avatar').addClass('rounded-circle shadow-sm').css({ width: '45px', height: '45px', objectFit: 'cover' }));
+            } else {
+                var initials = (res.userName || 'US').split(' ').filter(Boolean).map(function (n) { return n[0]; }).join('');
+                $avatar.append($('<div>').addClass(avatarBg + ' text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm').css({ width: '45px', height: '45px' }).text(initials));
+            }
+
+            var $headerLeft = $('<div>').append($('<strong>').text(res.userName || 'Unknown User'));
+            if (res.isInternal) {
+                $headerLeft.append(' ').append($('<span>').addClass('badge bg-warning text-dark ms-1')
+                    .append($('<i>').addClass('bi bi-eye-slash-fill me-1'))
+                    .append(document.createTextNode('Internal Note')));
+            }
+
+            var $bubble = $('<div>').addClass('p-3 border rounded shadow-sm ' + bubbleBorder + (res.isInternal ? '' : ' bg-white'))
+                .append($('<div>').addClass('d-flex justify-content-between align-items-center mb-1')
+                    .append($headerLeft)
+                    .append($('<span>').addClass('text-muted small').text(res.date || '')))
+                .append($('<p>').addClass('mb-0 text-dark').text(res.text || ''));
+
+            if (res.attachments && res.attachments.length > 0) {
+                var $attDiv = $('<div>').addClass('mt-2 d-flex flex-wrap gap-2');
+                res.attachments.forEach(function (att) {
+                    var url = typeof att === 'string' ? att : att.url;
+                    var fileName = typeof att === 'string' ? 'attachment' : (att.fileName || 'attachment');
+                    var isImg = typeof att === 'string' ? true : Boolean(att.isImage);
+                    if (isImg) {
+                        $attDiv.append($('<a>').attr('href', url).attr('target', '_blank').attr('title', fileName)
+                            .append($('<img>').attr('src', url).attr('alt', fileName).addClass('img-thumbnail').css({ maxHeight: '80px', objectFit: 'cover' })));
+                    } else {
+                        $attDiv.append($('<a>').attr('href', url).addClass('btn btn-outline-secondary btn-sm d-inline-flex align-items-center')
+                            .append($('<i>').addClass('bi bi-file-earmark-arrow-down me-1'))
+                            .append(document.createTextNode(fileName)));
+                    }
+                });
+                $bubble.append($attDiv);
+            }
+
+            var $row = $('<div>').addClass('d-flex mb-4').attr('data-comment-id', res.commentId || '')
+                .append($avatar)
+                .append($('<div>').addClass('flex-grow-1 ms-3').append($bubble));
+
+            $('#adminChatThread').append($row);
+            if (thread) thread.scrollTop = thread.scrollHeight;
+        }
+
         function sendAdminReply(ticketId) {
             var text = $('#adminCommentText').val();
             var files = $('#replyFiles')[0].files;
@@ -311,7 +414,7 @@
             formData.append('text', text);
             formData.append('isInternal', $('#adminIsInternalNote').is(':checked'));
 
-            var tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+            var tokenInput = document.querySelector('#adminReplyFormContainer input[name="__RequestVerificationToken"]');
             if (tokenInput) {
                 formData.append('__RequestVerificationToken', tokenInput.value);
             }
@@ -328,7 +431,10 @@
                 contentType: false,
                 success: function (res) {
                     if (res.success) {
-                        location.reload();
+                        appendAdminChatMessage(res);
+                        $('#adminCommentText').val('');
+                        $('#replyFiles').val('');
+                        $('#fileChosenLabel').text('No file chosen');
                     } else {
                         alert(res.message);
                     }
@@ -339,9 +445,111 @@
             });
         }
 
+        function renderAdminSlaBadge(wrapper, slaBadge) {
+            if (!wrapper) return;
+            wrapper.innerHTML = '';
+            if (!slaBadge || !slaBadge.text) return;
+            var span = document.createElement('span');
+            span.className = 'badge ' + (slaBadge.cssClass || 'bg-info-subtle text-info border border-info-subtle') + ' shadow-sm mt-1';
+            if (slaBadge.tooltip) span.title = slaBadge.tooltip;
+            var icon = document.createElement('i');
+            icon.className = 'bi ' + (slaBadge.iconClass || 'bi-shield-check') + ' me-1';
+            span.appendChild(icon);
+            span.appendChild(document.createTextNode(slaBadge.text));
+            wrapper.appendChild(span);
+        }
+
+        function applyAdminLiveUpdate(upd) {
+            if (!upd) return;
+            if (Array.isArray(upd.comments)) {
+                upd.comments.forEach(appendAdminChatMessage);
+            }
+            var statusBadge = document.getElementById('adminStatusBadge');
+            if (statusBadge && upd.status) {
+                statusBadge.textContent = upd.status;
+                var cls = upd.status === 'Open' ? 'bg-primary'
+                    : (upd.status === 'In Progress' ? 'bg-warning'
+                        : (upd.status === 'Resolved' ? 'bg-success' : 'bg-secondary'));
+                statusBadge.className = 'position-absolute top-0 end-0 translate-middle-y badge rounded-pill ' + cls + ' fs-6 px-4 py-2 shadow border border-white border-3';
+            }
+            var prioBadge = document.getElementById('adminPriorityBadge');
+            if (prioBadge && upd.priority) {
+                prioBadge.textContent = upd.priority;
+                var pCls = upd.priority === 'Low' ? 'bg-secondary'
+                    : (upd.priority === 'Medium' ? 'bg-info'
+                        : (upd.priority === 'High' ? 'bg-danger'
+                            : (upd.priority === 'Critical' ? 'bg-critical' : 'bg-secondary')));
+                prioBadge.className = 'badge ' + pCls + ' shadow-sm';
+            }
+            var dueDateEl = document.getElementById('adminDueDateText');
+            var dueText = upd.dueDateShort || upd.dueDateText;
+            if (dueDateEl && dueText) dueDateEl.textContent = dueText;
+            if (upd.slaBadge) {
+                renderAdminSlaBadge(document.getElementById('adminSlaBadgeWrapper'), upd.slaBadge);
+            }
+            var agentEl = document.getElementById('adminAssignedAgentName');
+            if (agentEl && upd.assignedAgentName) agentEl.textContent = upd.assignedAgentName;
+            var statusSelect = document.getElementById('adminQuickStatusSelect');
+            if (statusSelect && upd.status) statusSelect.value = upd.status;
+            var prioInput = document.getElementById('adminQuickPriorityInput');
+            if (prioInput && upd.priority) prioInput.value = upd.priority;
+            var agentInput = document.getElementById('adminQuickAgentInput');
+            if (agentInput && upd.assignedAgentId !== undefined) {
+                agentInput.value = upd.assignedAgentId === null ? '' : String(upd.assignedAgentId);
+            }
+            var lockedBanner = document.getElementById('adminLockedBanner');
+            var lockedText = document.getElementById('adminLockedStatusText');
+            var replyContainer = document.getElementById('adminReplyFormContainer');
+            var isLocked = typeof upd.isLocked === 'boolean' ? upd.isLocked : upd.isResolvedOrClosed;
+            if (typeof isLocked === 'boolean') {
+                if (lockedBanner) lockedBanner.classList.toggle('d-none', !isLocked);
+                if (replyContainer) replyContainer.classList.toggle('d-none', isLocked);
+                if (lockedText && upd.status) lockedText.textContent = upd.status.toLowerCase();
+            }
+        }
+
+        function getMaxAdminCommentId() {
+            var maxId = 0;
+            document.querySelectorAll('#adminChatThread [data-comment-id]').forEach(function (el) {
+                var parsed = parseInt(el.getAttribute('data-comment-id') || '0', 10);
+                if (!isNaN(parsed) && parsed > maxId) maxId = parsed;
+            });
+            return maxId;
+        }
+
+        function syncAdminTicketState() {
+            $.ajax({
+                url: '/Tickets/GetTicketLiveState/' + @Model.Id,
+                type: 'GET',
+                data: { afterCommentId: getMaxAdminCommentId() },
+                success: function (state) {
+                    applyAdminLiveUpdate(state);
+                }
+            });
+        }
+
         $(document).ready(function() {
             var thread = document.getElementById('adminChatThread');
-            if(thread) thread.scrollTop = thread.scrollHeight;
+            if (thread) thread.scrollTop = thread.scrollHeight;
+
+            if (typeof window.registerTicketViewCallbacks === 'function') {
+                window.registerTicketViewCallbacks({
+                    ticketId: @Model.Id,
+                    onComment: function (res) {
+                        if (res && res.ticketId === @Model.Id) {
+                            appendAdminChatMessage(res);
+                        }
+                    },
+                    onUpdate: function (upd) {
+                        if (upd && upd.ticketId === @Model.Id) {
+                            applyAdminLiveUpdate(upd);
+                        }
+                    },
+                    onSynced: function () {
+                        syncAdminTicketState();
+                    }
+                });
+            }
         });
     </script>
 }

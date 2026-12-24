@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using IT_Helpdesk_Platform.Hubs;
+using IT_Helpdesk_Platform.Models;
 using IT_Helpdesk_Platform.Repositories.Interfaces;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -15,9 +15,6 @@ namespace IT_Helpdesk_Platform.Services
         private readonly IHubContext<TicketHub> _hubContext;
         private readonly IConfiguration _configuration;
         private readonly ILogger<SlaMonitorService> _logger;
-
-        // Tracks highest SLA alert stage already processed per ticket: 1 = Approaching, 2 = Breached
-        private readonly ConcurrentDictionary<int, int> _handledSlaStage = new();
 
         public SlaMonitorService(
             IServiceScopeFactory scopeFactory,
@@ -70,16 +67,13 @@ namespace IT_Helpdesk_Platform.Services
                                       t.Status != null &&
                                       t.Status.ToLower() != "resolved" &&
                                       t.Status.ToLower() != "closed")
+                .Include(t => t.AssignedAgent)
                 .ToListAsync(cancellationToken);
 
-            var activeIds = activeTickets.Select(t => t.Id).ToHashSet();
-            foreach (var trackedId in _handledSlaStage.Keys)
-            {
-                if (!activeIds.Contains(trackedId))
-                {
-                    _handledSlaStage.TryRemove(trackedId, out _);
-                }
-            }
+            var systemUser = await wrapper.User
+                .FindByCondition(u => u.Role == "Admin")
+                .OrderBy(u => u.Id)
+                .FirstOrDefaultAsync(cancellationToken);
 
             foreach (var ticket in activeTickets)
             {
@@ -91,13 +85,18 @@ namespace IT_Helpdesk_Platform.Services
 
                 if (!isBreached && !isApproaching)
                 {
-                    _handledSlaStage.TryRemove(ticket.Id, out _);
+                    if (ticket.SlaEscalationStage != 0)
+                    {
+                        ticket.SlaEscalationStage = 0;
+                        ticket.AssignedAgent = null;
+                        wrapper.Ticket.Update(ticket);
+                        await wrapper.SaveAsync();
+                    }
                     continue;
                 }
 
                 int targetStage = isBreached ? 2 : 1;
-                int previousStage = _handledSlaStage.GetValueOrDefault(ticket.Id, 0);
-                if (targetStage <= previousStage)
+                if (targetStage <= ticket.SlaEscalationStage)
                 {
                     continue;
                 }
@@ -105,23 +104,71 @@ namespace IT_Helpdesk_Platform.Services
                 string oldPriority = ticket.Priority ?? "Medium";
                 string nextPriority = EscalatePriorityOneStep(oldPriority);
                 bool priorityEscalated = !string.Equals(oldPriority, nextPriority, StringComparison.OrdinalIgnoreCase);
+                string assignedAgentName = ticket.AssignedAgent != null
+                    ? $"{ticket.AssignedAgent.FirstName} {ticket.AssignedAgent.LastName}".Trim()
+                    : "Unassigned";
 
+                ticket.SlaEscalationStage = targetStage;
                 if (priorityEscalated)
                 {
                     ticket.Priority = nextPriority;
-                    // Preserve original DueDate (do NOT reset expired or approaching SLA deadlines)
-                    wrapper.Ticket.Update(ticket);
-                    await wrapper.SaveAsync();
+                }
 
+                // Clear navigation property so EF Core doesn't attempt to re-attach duplicate User instances across tickets
+                ticket.AssignedAgent = null;
+                // Preserve original DueDate (do NOT reset expired or approaching SLA deadlines)
+                wrapper.Ticket.Update(ticket);
+
+                string systemText = isBreached
+                    ? (priorityEscalated
+                        ? $"[System] SLA Breached: Priority auto-escalated from {oldPriority} to {nextPriority}."
+                        : $"[System] SLA Breached: Priority remains {oldPriority}.")
+                    : (priorityEscalated
+                        ? $"[System] Approaching SLA (< {approachingHours:0.#}h remaining): Priority auto-escalated from {oldPriority} to {nextPriority}."
+                        : $"[System] Approaching SLA (< {approachingHours:0.#}h remaining): Priority remains {oldPriority}.");
+
+                int systemAuthorId = systemUser?.Id ?? ticket.AssignedAgentId ?? ticket.RequesterId ?? 0;
+                Comment? systemComment = null;
+                if (systemAuthorId > 0)
+                {
+                    systemComment = new Comment
+                    {
+                        TicketId = ticket.Id,
+                        UserId = systemAuthorId,
+                        Text = systemText,
+                        CreatedAt = now,
+                        IsInternal = false
+                    };
+                    wrapper.Comment.Create(systemComment);
+                }
+
+                await wrapper.SaveAsync();
+
+                if (systemComment != null)
+                {
                     await _hubContext.Clients
                         .Groups(TicketHub.PublicGroupName(ticket.Id), TicketHub.StaffGroupName(ticket.Id))
-                        .SendAsync("ReceiveTicketUpdate", new
+                        .SendAsync("ReceiveComment", new
                         {
+                            success = true,
+                            commentId = systemComment.Id,
                             ticketId = ticket.Id,
-                            status = ticket.Status,
-                            priority = ticket.Priority
+                            userName = "System Notification",
+                            date = systemComment.CreatedAt.ToString("MMM dd, yyyy, HH:mm"),
+                            text = systemComment.Text,
+                            role = "System",
+                            isSystem = true,
+                            isInternal = false,
+                            profilePic = "",
+                            attachments = Array.Empty<object>()
                         }, cancellationToken);
                 }
+
+                await _hubContext.Clients
+                    .Groups(TicketHub.PublicGroupName(ticket.Id), TicketHub.StaffGroupName(ticket.Id))
+                    .SendAsync("ReceiveTicketUpdate",
+                        TicketService.BuildLiveTicketUpdatePayload(ticket, assignedAgentName),
+                        cancellationToken);
 
                 string alertTitle = isBreached
                     ? $"SLA Breached — Ticket #{ticket.Id}"
@@ -141,11 +188,11 @@ namespace IT_Helpdesk_Platform.Services
                     level = isBreached ? "danger" : "warning"
                 };
 
-                // Target the responsible agent + administrators rather than broadcasting to unrelated agents
+                // Target the responsible agent (honoring PushNotificationsEnabled) + administrators rather than broadcasting to unrelated agents
                 if (ticket.AssignedAgentId.HasValue)
                 {
                     await _hubContext.Clients
-                        .Groups(TicketHub.UserGroupName(ticket.AssignedAgentId.Value), TicketHub.AdminAlertsGroup)
+                        .Groups(TicketHub.UserToastGroupName(ticket.AssignedAgentId.Value), TicketHub.AdminAlertsGroup)
                         .SendAsync("ReceiveToastNotification", alertPayload, cancellationToken);
                 }
                 else
@@ -154,7 +201,6 @@ namespace IT_Helpdesk_Platform.Services
                         .SendAsync("ReceiveToastNotification", alertPayload, cancellationToken);
                 }
 
-                _handledSlaStage[ticket.Id] = targetStage;
                 processedCount++;
 
                 _logger.LogInformation(

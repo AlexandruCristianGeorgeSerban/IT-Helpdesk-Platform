@@ -31,6 +31,11 @@ namespace IT_Helpdesk_Platform.Models
 
         public DateTime? ClosedAt { get; set; }
 
+        /// <summary>
+        /// Highest SLA escalation stage already processed: 0 = None, 1 = Approaching, 2 = Breached.
+        /// </summary>
+        public int SlaEscalationStage { get; set; } = 0;
+
         [Range(1, 5)]
         public int? SatisfactionRating { get; set; }
 

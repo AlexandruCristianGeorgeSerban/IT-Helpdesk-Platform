@@ -99,6 +99,28 @@
                         .Where(c => isITStaff || !c.IsInternal)
                         .OrderBy(c => c.CreatedAt))
                     {
+                        bool isSystemComment = !string.IsNullOrEmpty(comment.Text) && comment.Text.StartsWith("[System]", StringComparison.Ordinal);
+                        if (isSystemComment)
+                        {
+                            var systemText = comment.Text.Substring("[System]".Length).TrimStart(' ', ':');
+                            <div class="d-flex mb-4" data-comment-id="@comment.Id">
+                                <div class="flex-shrink-0">
+                                    <div class="bg-secondary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm" style="width: 45px; height: 45px;">
+                                        <i class="bi bi-robot"></i>
+                                    </div>
+                                </div>
+                                <div class="flex-grow-1 ms-3">
+                                    <div class="p-3 bg-light border rounded">
+                                        <strong>System Notification</strong>
+                                        <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle ms-1">Audit Log</span>
+                                        <span class="text-muted small ms-2">@comment.CreatedAt.ToString("MMM dd, yyyy, HH:mm")</span>
+                                        <p class="mb-0 mt-2">@systemText</p>
+                                    </div>
+                                </div>
+                            </div>
+                            continue;
+                        }
+
                         string bubbleBorderClass = comment.IsInternal
                             ? "border-warning border-2 bg-warning-subtle"
                             : (comment.User?.Role == "Admin" ? "border-danger border-2" : (comment.User?.Role == "Agent" ? "border-success border-2" : "border-secondary-subtle"));
@@ -558,6 +580,25 @@
             if (res.commentId && document.querySelector('[data-comment-id="' + res.commentId + '"]')) {
                 return;
             }
+
+            var isSystem = Boolean(res.isSystem) || res.role === 'System' || (typeof res.text === 'string' && res.text.indexOf('[System]') === 0);
+            if (isSystem) {
+                var cleanText = (res.text || '').replace(/^\[System\]\s*:?\s*/, '');
+                var $sysRow = $('<div>').addClass('d-flex mb-4').attr('data-comment-id', res.commentId || '')
+                    .append($('<div>').addClass('flex-shrink-0')
+                        .append($('<div>').addClass('bg-secondary text-white rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-sm')
+                            .css({ width: '45px', height: '45px' })
+                            .append($('<i>').addClass('bi bi-robot'))))
+                    .append($('<div>').addClass('flex-grow-1 ms-3')
+                        .append($('<div>').addClass('p-3 bg-light border rounded')
+                            .append($('<strong>').text('System Notification'))
+                            .append(' ').append($('<span>').addClass('badge bg-secondary-subtle text-secondary border border-secondary-subtle ms-1').text('Audit Log'))
+                            .append($('<span>').addClass('text-muted small ms-2').text(res.date || ''))
+                            .append($('<p>').addClass('mb-0 mt-2').text(cleanText))));
+                $('#chatThread').append($sysRow);
+                return;
+            }
+
             var bubbleBorderClass = res.isInternal ? "border-warning border-2 bg-warning-subtle" : "border-secondary-subtle";
             var avatarBgClass = "bg-primary";
             var badgeText = "";

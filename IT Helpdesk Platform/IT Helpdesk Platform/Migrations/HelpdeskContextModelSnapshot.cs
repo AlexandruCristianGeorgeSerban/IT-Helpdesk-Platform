@@ -188,6 +188,9 @@ namespace IT_Helpdesk_Platform.Migrations
                     b.Property<int?>("SatisfactionRating")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("SlaEscalationStage")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)

@@ -110,7 +110,61 @@ namespace IT_Helpdesk_Platform.Services
                 // Reopened to Open / In Progress -> reset resolution & closure timestamps
                 ticket.ResolvedAt = null;
                 ticket.ClosedAt = null;
+                if (wasResolvedOrClosed)
+                {
+                    ticket.SlaEscalationStage = 0;
+                }
             }
+        }
+
+        /// <summary>
+        /// Resets persisted SLA escalation stage when a ticket's DueDate is recalculated into a safer window.
+        /// </summary>
+        public static void ResetSlaStageIfSafe(Ticket ticket, double approachingThresholdHours = 4.0)
+        {
+            var now = DateTime.UtcNow;
+            if (!ticket.DueDate.HasValue || ticket.DueDate.Value >= now.AddHours(approachingThresholdHours))
+            {
+                ticket.SlaEscalationStage = 0;
+            }
+            else if (ticket.DueDate.Value >= now && ticket.SlaEscalationStage > 1)
+            {
+                ticket.SlaEscalationStage = 1;
+            }
+        }
+
+        /// <summary>
+        /// Builds the unified SignalR payload used by ReceiveTicketUpdate across ViewTicket and Admin Details.
+        /// </summary>
+        public static object BuildLiveTicketUpdatePayload(Ticket ticket, string? assignedAgentName = null)
+        {
+            bool isResolved = string.Equals(ticket.Status, "Resolved", StringComparison.OrdinalIgnoreCase);
+            bool isClosed = string.Equals(ticket.Status, "Closed", StringComparison.OrdinalIgnoreCase);
+            bool isLocked = isResolved || isClosed;
+            var slaBadge = SlaStatusHelper.GetBadgeInfo(ticket);
+
+            string resolvedAgentName = assignedAgentName
+                ?? (ticket.AssignedAgent != null
+                    ? $"{ticket.AssignedAgent.FirstName} {ticket.AssignedAgent.LastName}".Trim()
+                    : "Unassigned");
+
+            return new
+            {
+                ticketId = ticket.Id,
+                status = ticket.Status,
+                priority = ticket.Priority,
+                dueDateFormatted = ticket.DueDate?.ToString("MMM dd, yyyy, HH:mm"),
+                dueDateShort = ticket.DueDate?.ToString("MMM dd, yyyy HH:mm"),
+                slaBadge,
+                assignedAgentId = ticket.AssignedAgentId,
+                assignedAgentName = string.IsNullOrWhiteSpace(resolvedAgentName) ? "Unassigned" : resolvedAgentName,
+                isLocked,
+                isResolved,
+                resolvedAtFormatted = ticket.ResolvedAt?.ToString("MMM dd, yyyy, HH:mm"),
+                closedAtFormatted = ticket.ClosedAt?.ToString("MMM dd, yyyy, HH:mm"),
+                satisfactionRating = ticket.SatisfactionRating,
+                feedbackComment = ticket.FeedbackComment
+            };
         }
 
         public static DateTime CalculateDueDateStatic(string? priority, DateTime createdAt) =>
