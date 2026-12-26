@@ -5,6 +5,7 @@ using IT_Helpdesk_Platform.Repositories;
 using IT_Helpdesk_Platform.Repositories.Interfaces;
 using IT_Helpdesk_Platform.Services;
 using IT_Helpdesk_Platform.Services.Interfaces;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 
@@ -72,15 +73,25 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<SlaMonitorService>
 builder.Services.AddSignalR();
 
 var app = builder.Build();
+bool runningInContainer = string.Equals(
+    Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"),
+    "true",
+    StringComparison.OrdinalIgnoreCase);
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
-    app.UseHsts();
+    if (!runningInContainer)
+    {
+        app.UseHsts();
+    }
 }
 
-app.UseHttpsRedirection();
+if (!runningInContainer)
+{
+    app.UseHttpsRedirection();
+}
 app.UseRouting();
 
 // --- 5. SECURITY PIPELINE ---
@@ -109,6 +120,22 @@ using (var scope = app.Services.CreateScope())
         var context = services.GetRequiredService<HelpdeskContext>();
         var userManager = services.GetRequiredService<UserManager<User>>();
         var roleManager = services.GetRequiredService<RoleManager<IdentityRole<int>>>();
+
+        // Ensure parent directory exists for file-backed SQLite databases (e.g. /app/data/helpdesk.db in Docker)
+        var rawConn = app.Configuration.GetConnectionString("DefaultConnection");
+        if (!string.IsNullOrWhiteSpace(rawConn))
+        {
+            var csb = new SqliteConnectionStringBuilder(rawConn);
+            if (!string.IsNullOrWhiteSpace(csb.DataSource) &&
+                !string.Equals(csb.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase))
+            {
+                var dbDir = Path.GetDirectoryName(csb.DataSource);
+                if (!string.IsNullOrWhiteSpace(dbDir) && !Directory.Exists(dbDir))
+                {
+                    Directory.CreateDirectory(dbDir);
+                }
+            }
+        }
 
         // Ensure database schema is migrated first
         context.Database.Migrate();

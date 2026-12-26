@@ -1,0 +1,17 @@
+**/.git
+**/.gitignore
+**/.vs
+**/.vscode
+**/.idea
+**/bin
+**/obj
+**/TestResults
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/*.sqlite
+**/*.user
+Docs/
+.github/
+IT Helpdesk Platform/ITHelpdesk.Tests/
+README.md
