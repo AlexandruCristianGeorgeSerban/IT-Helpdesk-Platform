@@ -1,0 +1,25 @@
+services:
+  helpdesk-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: it-helpdesk-platform:latest
+    container_name: it-helpdesk-platform
+    ports:
+      - "8080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__DefaultConnection=Data Source=/app/data/helpdesk.db
+      - SlaMonitor__CheckIntervalSeconds=60
+      - SlaMonitor__ApproachingThresholdHours=4
+    volumes:
+      - helpdesk_data:/app/data
+      - helpdesk_tickets:/app/App_Data/uploads/tickets
+      - helpdesk_avatars:/app/wwwroot/uploads/avatars
+    restart: unless-stopped
+
+volumes:
+  helpdesk_data:
+  helpdesk_tickets:
+  helpdesk_avatars:
