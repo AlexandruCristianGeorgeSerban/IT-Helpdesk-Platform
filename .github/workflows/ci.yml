@@ -2,7 +2,7 @@ name: .NET CI — Build, Lint & Test
 
 on:
   push:
-    branches: [ "main", "master", "feature/**", "docs/**" ]
+    branches: [ "main", "master", "feature/**", "fix/**", "refactor/**", "docs/**" ]
   pull_request:
     branches: [ "main", "master" ]
 
@@ -24,7 +24,10 @@ jobs:
         run: dotnet restore "IT Helpdesk Platform/IT Helpdesk Platform.slnx"
 
       - name: 4. Build Solution & Check Warnings (Linter Gate)
-        run: dotnet build "IT Helpdesk Platform/IT Helpdesk Platform.slnx" --no-restore --configuration Release
+        run: dotnet build "IT Helpdesk Platform/IT Helpdesk Platform.slnx" --no-restore --configuration Release -warnaserror
 
       - name: 5. Run Automated xUnit Tests
         run: dotnet test "IT Helpdesk Platform/IT Helpdesk Platform.slnx" --no-build --configuration Release --verbosity normal
+
+      - name: 6. Verify Docker Image Build
+        run: docker build -t it-helpdesk-platform:ci .
